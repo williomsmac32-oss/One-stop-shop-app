@@ -22,7 +22,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   if (!product) return null;
 
   const safeName = product?.name || 'Product';
-  const safeImages = Array.isArray(product?.images) ? product.images.filter(Boolean) : [];
+  const safeImageUrl = product?.imageUrl || '';
   const safePrice = Number.isFinite(Number(product?.price)) ? Number(product.price) : 0;
   const safeOriginalPrice =
     typeof product?.originalPrice === 'number' && Number.isFinite(product.originalPrice)
@@ -50,7 +50,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             aria-label={`View ${safeName}`}
           >
             <ProductImage
-              src={safeImages[0]}
+              src={safeImageUrl}
               alt={safeName}
               className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
             />

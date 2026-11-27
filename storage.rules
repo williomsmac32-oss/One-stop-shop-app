@@ -5,6 +5,15 @@ service firebase.storage {
       allow read, write: if false;
     }
 
+    match /products/{sellerId}/{fileName} {
+      allow read: if true;
+      allow write: if request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 15 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/.*') &&
+        (sellerId == 'admin' || (request.auth != null && request.auth.uid == sellerId));
+    }
+
     match /sellerProfilePhotos/{sellerId}/{fileName} {
       allow read: if request.auth != null &&
         request.auth.token.email_verified == true &&

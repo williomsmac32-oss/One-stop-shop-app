@@ -1,8 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
-  ChevronLeft,
-  ChevronRight,
   Heart,
   Maximize2,
   PhoneCall,
@@ -59,17 +57,13 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   const safeDescription =
     (product?.description || '').trim() || 'No description provided for this product.';
 
-  const [selectedImageIdx, setSelectedImageIdx] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [globalWhatsappNumber, setGlobalWhatsappNumber] = useState<string>(() => {
     const initial = normalizeWhatsAppNumber(storeWhatsappNumber || '');
     return /^[0-9]{7,15}$/.test(initial) ? initial : DEFAULT_STORE_WHATSAPP_NUMBER;
   });
 
-  const touchStartX = useRef<number | null>(null);
-
   useEffect(() => {
-    setSelectedImageIdx(0);
     setLightboxOpen(false);
   }, [safeProductId]);
 
@@ -101,38 +95,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [lightboxOpen]);
 
-  const images = useMemo(() => {
-    const rawList = Array.isArray(product?.images)
-      ? product.images.filter(
-          (img): img is string => typeof img === 'string' && img.trim().length > 0
-        )
-      : [];
-    return rawList.length > 0 ? rawList : [''];
-  }, [product?.images]);
-
-  const activeImage = images[selectedImageIdx] || images[0] || '';
-
-  const handlePrevImage = () => {
-    setSelectedImageIdx((prev) => (prev === 0 ? images.length - 1 : prev - 1));
-  };
-
-  const handleNextImage = () => {
-    setSelectedImageIdx((prev) => (prev === images.length - 1 ? 0 : prev + 1));
-  };
-
-  const handleTouchStart = (e: React.TouchEvent) => {
-    touchStartX.current = e.touches[0]?.clientX ?? null;
-  };
-
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStartX.current === null || images.length <= 1) return;
-    const endX = e.changedTouches[0]?.clientX ?? touchStartX.current;
-    const delta = endX - touchStartX.current;
-    touchStartX.current = null;
-    if (Math.abs(delta) < 40) return;
-    if (delta < 0) handleNextImage();
-    else handlePrevImage();
-  };
+  const imageUrl = typeof product?.imageUrl === 'string' ? product.imageUrl.trim() : '';
 
   const formattedDisplayPrice = formatPrice(safePrice, safeCurrency, displayCurrency);
   const availabilityText = formatAvailability(
@@ -185,7 +148,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         price: formattedDisplayPrice,
         numericPrice: safePrice,
         currency: displayCurrency,
-        imageUrl: activeImage,
+        imageUrl,
         whatsappNumber: activeWhatsappNumber,
       });
     } catch {
@@ -285,11 +248,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
       {/* Top (20-30% of screen height): Centered Compact Product Image */}
       <div className="shrink-0 h-[24dvh] min-h-[132px] max-h-[210px] w-full px-4 pt-2.5 pb-1.5 flex items-center justify-center">
-        <div
-          className="relative h-full aspect-[4/3] max-w-[230px] sm:max-w-[280px] rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs select-none"
-          onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
-        >
+        <div className="relative h-full aspect-[4/3] max-w-[230px] sm:max-w-[280px] rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs select-none">
           <button
             type="button"
             onClick={() => setLightboxOpen(true)}
@@ -297,7 +256,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             className="w-full h-full block cursor-zoom-in focus-visible:outline-none"
           >
             <ProductImage
-              src={activeImage}
+              src={imageUrl}
               alt={safeProductName}
               className="w-full h-full object-cover"
             />
@@ -317,41 +276,6 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
           >
             <Maximize2 className="w-3.5 h-3.5" />
           </button>
-
-          {images.length > 1 && (
-            <>
-              <button
-                type="button"
-                onClick={handlePrevImage}
-                aria-label="Previous image"
-                className="absolute left-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-white/90 text-[#0F172A] shadow-sm flex items-center justify-center hover:bg-white cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={handleNextImage}
-                aria-label="Next image"
-                className="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-white/90 text-[#0F172A] shadow-sm flex items-center justify-center hover:bg-white cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-
-              <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#0F172A]/55">
-                {images.map((_, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    onClick={() => setSelectedImageIdx(idx)}
-                    aria-label={`View image ${idx + 1}`}
-                    className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                      idx === selectedImageIdx ? 'w-3.5 bg-white' : 'w-1.5 bg-white/50'
-                    }`}
-                  />
-                ))}
-              </div>
-            </>
-          )}
         </div>
       </div>
 
@@ -484,7 +408,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         >
           <div className="w-full max-w-4xl flex items-center justify-between text-white mb-3">
             <span className="text-xs sm:text-sm font-medium truncate">
-              {safeProductName} ({selectedImageIdx + 1}/{images.length})
+              {safeProductName}
             </span>
             <button
               type="button"
@@ -496,36 +420,12 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             </button>
           </div>
 
-          <div
-            className="relative w-full max-w-4xl max-h-[75vh] aspect-[4/3] rounded-2xl overflow-hidden bg-black/40 flex items-center justify-center"
-            onTouchStart={handleTouchStart}
-            onTouchEnd={handleTouchEnd}
-          >
+          <div className="relative w-full max-w-4xl max-h-[75vh] aspect-[4/3] rounded-2xl overflow-hidden bg-black/40 flex items-center justify-center">
             <ProductImage
-              src={activeImage}
+              src={imageUrl}
               alt={safeProductName}
               className="w-full h-full object-contain"
             />
-            {images.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  onClick={handlePrevImage}
-                  aria-label="Previous image"
-                  className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/95 text-[#0F172A] flex items-center justify-center cursor-pointer"
-                >
-                  <ChevronLeft className="w-5 h-5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleNextImage}
-                  aria-label="Next image"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/95 text-[#0F172A] flex items-center justify-center cursor-pointer"
-                >
-                  <ChevronRight className="w-5 h-5" />
-                </button>
-              </>
-            )}
           </div>
         </div>
       )}

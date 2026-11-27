@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import imageCompression from 'browser-image-compression';
 import {
   ArrowLeft,
   Check,
@@ -22,7 +21,6 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { auth } from '../lib/firebase';
 import {
   createGistSubmission,
   deleteCampusGistPost,
@@ -57,10 +55,7 @@ import {
   subscribeStoreWhatsAppNumber,
 } from '../services/marketplaceService';
 import { syncTrustedServerTime } from '../services/serverTimeService';
-import {
-  readFileAsDataUrl,
-  uploadFileToFirebaseStorage,
-} from '../services/storage';
+import { uploadProductImageDirect } from '../services/storage';
 import {
   DEFAULT_CATEGORIES,
   type CampusGistPost,
@@ -105,41 +100,6 @@ const CONDITION_OPTIONS: ProductCondition[] = [
   'Used',
   'Refurbished',
 ];
-
-const COMPRESSION_TIMEOUT_MS = 5000;
-
-async function compressImageWithTimeout(file: File): Promise<File> {
-  const controller = new AbortController();
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
-
-  try {
-    const compressionPromise = imageCompression(file, {
-      maxSizeMB: 1,
-      maxWidthOrHeight: 1080,
-      useWebWorker: false,
-      signal: controller.signal,
-    });
-
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timeoutId = setTimeout(() => {
-        controller.abort();
-        reject(new Error(`Compression timed out after 5 seconds for "${file.name}".`));
-      }, COMPRESSION_TIMEOUT_MS);
-    });
-
-    return await Promise.race([compressionPromise, timeoutPromise]);
-  } catch (error) {
-    console.error(
-      `Image compression failed or timed out for "${file.name}", falling back to original file:`,
-      error
-    );
-    return file;
-  } finally {
-    if (timeoutId !== undefined) {
-      clearTimeout(timeoutId);
-    }
-  }
-}
 
 async function compressImageFileToDataUrl(
   file: File,
@@ -204,9 +164,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [editProdStatus, setEditProdStatus] = useState<'live' | 'sold'>('live');
   const [editProdStock, setEditProdStock] = useState('1');
   const [editProdDescription, setEditProdDescription] = useState('');
-  const [editProdImages, setEditProdImages] = useState<string[]>([]);
-  const [editProdImageUrlInput, setEditProdImageUrlInput] = useState('');
-  const [isEditCompressing, setIsEditCompressing] = useState(false);
+  const [editProdImageUrl, setEditProdImageUrl] = useState('');
+  const [uploadingEditProductImage, setUploadingEditProductImage] = useState(false);
   const editProductImageFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Tab 2: Add New Product state
@@ -222,9 +181,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   );
   const [newCondition, setNewCondition] = useState<ProductCondition>('Brand New');
   const [newDescription, setNewDescription] = useState('');
-  const [newImages, setNewImages] = useState<string[]>([]);
-  const [newImageUrlInput, setNewImageUrlInput] = useState('');
-  const [isCompressing, setIsCompressing] = useState(false);
+  const [newImageUrl, setNewImageUrl] = useState('');
+  const [uploadingProductImage, setUploadingProductImage] = useState(false);
   const productImageFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Tab 3: Store News Manager state
@@ -438,120 +396,21 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     }
   };
 
-  const compressAndUploadMultipleImages = async (
-    files: File[],
-    currentImages: string[]
-  ): Promise<string[]> => {
-    if (currentImages.length >= 4) {
-      throw new Error('Maximum 4 images allowed per product.');
-    }
-
-    const remainingSlots = 4 - currentImages.length;
-    const filesToProcess = files.slice(0, remainingSlots);
-    if (files.length > remainingSlots) {
-      showToast(
-        `Only ${remainingSlots} more ${
-          remainingSlots === 1 ? 'image' : 'images'
-        } can be added (max 4 per product).`,
-        'info'
-      );
-    }
-
-    const uploadedUrls: string[] = [];
-    for (const file of filesToProcess) {
-      // 1. Compress with 5s timeout and safe fallback to original uncompressed file
-      const fileToUpload = await compressImageWithTimeout(file);
-
-      // 2. Upload to Firebase Storage with timeout + catch error handling
-      let resolvedUrl = '';
-      if (auth.currentUser) {
-        try {
-          resolvedUrl = await uploadFileToFirebaseStorage(fileToUpload, 'admin');
-        } catch (uploadError) {
-          console.error('Firebase Storage upload failed:', uploadError);
-          const errorCode =
-            typeof uploadError === 'object' &&
-            uploadError !== null &&
-            'code' in uploadError
-              ? String((uploadError as { code?: unknown }).code || '')
-              : '';
-
-          if (errorCode === 'storage/unauthorized') {
-            try {
-              const dataUrl = await readFileAsDataUrl(fileToUpload);
-              if (dataUrl.length <= 490000) {
-                resolvedUrl = dataUrl;
-              } else {
-                const resizedDataUrl = await compressImageFileToDataUrl(
-                  fileToUpload,
-                  960,
-                  0.72
-                );
-                if (resizedDataUrl.length <= 490000) {
-                  resolvedUrl = resizedDataUrl;
-                }
-              }
-            } catch (fallbackError) {
-              console.error('Fallback image encoding failed:', fallbackError);
-            }
-          }
-
-          if (!resolvedUrl) {
-            showToast('Upload failed. Please try again.', 'error');
-          }
-        }
-      } else {
-        try {
-          const dataUrl = await readFileAsDataUrl(fileToUpload);
-          if (dataUrl.length <= 490000) {
-            resolvedUrl = dataUrl;
-          } else {
-            const resizedDataUrl = await compressImageFileToDataUrl(
-              fileToUpload,
-              960,
-              0.72
-            );
-            resolvedUrl = resizedDataUrl.length <= 490000 ? resizedDataUrl : '';
-          }
-        } catch (encodeError) {
-          console.error('Image encoding failed:', encodeError);
-          showToast('Upload failed. Please try again.', 'error');
-        }
-      }
-
-      if (resolvedUrl) {
-        uploadedUrls.push(resolvedUrl);
-      }
-    }
-    return uploadedUrls;
-  };
-
   const handleProductImageUpload = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
-    const fileList = e.target.files ? Array.from(e.target.files) : [];
+    const file = e.target.files?.[0];
     e.target.value = '';
-    if (fileList.length === 0) return;
+    if (!file) return;
 
-    if (newImages.length >= 4) {
-      const msg = 'Maximum 4 images allowed per product.';
-      setFeedback({ type: 'error', text: msg });
-      showToast(msg, 'error');
-      return;
-    }
-
-    setIsCompressing(true);
+    setUploadingProductImage(true);
     setFeedback(null);
     try {
-      const added = await compressAndUploadMultipleImages(fileList, newImages);
-      if (added.length > 0) {
-        setNewImages((prev) => [...prev, ...added].slice(0, 4));
-        const msg = `Added ${added.length} product ${
-          added.length === 1 ? 'image' : 'images'
-        }.`;
-        setFeedback({ type: 'success', text: msg });
-        showToast(msg, 'success');
-      }
+      const uploadedUrl = await uploadProductImageDirect(file, 'admin');
+      setNewImageUrl(uploadedUrl);
+      const msg = 'Product image uploaded.';
+      setFeedback({ type: 'success', text: msg });
+      showToast(msg, 'success');
     } catch (err) {
       console.error('Product image upload error:', err);
       const msg =
@@ -559,20 +418,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       setFeedback({ type: 'error', text: msg });
       showToast('Upload failed. Please try again.', 'error');
     } finally {
-      setIsCompressing(false);
+      setUploadingProductImage(false);
     }
-  };
-
-  const handleAddNewImageUrl = () => {
-    const trimmed = newImageUrlInput.trim();
-    if (!trimmed) return;
-    if (newImages.length >= 4) {
-      showToast('Maximum 4 images allowed per product.', 'error');
-      return;
-    }
-    setNewImages((prev) => [...prev, trimmed].slice(0, 4));
-    setNewImageUrlInput('');
-    showToast('Added image URL.', 'success');
   };
 
   const handleCreateDirectProduct = async (e: React.FormEvent) => {
@@ -580,6 +427,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     const numericPrice = Number(newPrice);
     const trimmedOrig = newOriginalPrice.trim();
     const numericOriginalPrice = trimmedOrig ? Number(trimmedOrig) : undefined;
+    const trimmedImageUrl = newImageUrl.trim();
 
     if (!newTitle.trim() || newTitle.trim().length < 2) {
       const msg = 'Enter a product title of at least 2 characters.';
@@ -602,14 +450,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       showToast(msg, 'error');
       return;
     }
-    if (newImages.length < 2) {
-      const msg = 'Please add at least 2 product images (minimum 2, maximum 4).';
-      setFeedback({ type: 'error', text: msg });
-      showToast(msg, 'error');
-      return;
-    }
-    if (newImages.length > 4) {
-      const msg = 'Maximum 4 product images allowed.';
+    if (!trimmedImageUrl) {
+      const msg = 'Please upload a product image or paste an image URL.';
       setFeedback({ type: 'error', text: msg });
       showToast(msg, 'error');
       return;
@@ -639,7 +481,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         categoryName: matchedCategory.name,
         description: newDescription.trim(),
         condition: newCondition,
-        images: newImages,
+        imageUrl: trimmedImageUrl,
         sellerWhatsapp: activeStoreWhatsapp,
       });
 
@@ -648,8 +490,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       setNewPrice('');
       setNewOriginalPrice('');
       setNewDescription('');
-      setNewImages([]);
-      setNewImageUrlInput('');
+      setNewImageUrl('');
       setNewCondition('Brand New');
       const successMsg = `Published "${publishedTitle}" live to ONE STOP SHOP.`;
       setFeedback({ type: 'success', text: successMsg });
@@ -685,41 +526,22 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     );
     setEditProdStock(String(typeof product.stock === 'number' ? product.stock : 1));
     setEditProdDescription(product.description || '');
-    setEditProdImages(
-      Array.isArray(product.images)
-        ? product.images.filter((img): img is string => Boolean(img && img.trim())).slice(0, 4)
-        : []
-    );
-    setEditProdImageUrlInput('');
+    setEditProdImageUrl((product.imageUrl || '').trim());
   };
 
   const handleEditProductImageUpload = async (
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
-    const fileList = e.target.files ? Array.from(e.target.files) : [];
+    const file = e.target.files?.[0];
     e.target.value = '';
-    if (fileList.length === 0) return;
+    if (!file) return;
 
-    if (editProdImages.length >= 4) {
-      const msg = 'Maximum 4 images allowed per product.';
-      setFeedback({ type: 'error', text: msg });
-      showToast(msg, 'error');
-      return;
-    }
-
-    setIsEditCompressing(true);
+    setUploadingEditProductImage(true);
     setFeedback(null);
     try {
-      const added = await compressAndUploadMultipleImages(fileList, editProdImages);
-      if (added.length > 0) {
-        setEditProdImages((prev) => [...prev, ...added].slice(0, 4));
-        showToast(
-          `Added ${added.length} product ${
-            added.length === 1 ? 'image' : 'images'
-          }.`,
-          'success'
-        );
-      }
+      const uploadedUrl = await uploadProductImageDirect(file, 'admin');
+      setEditProdImageUrl(uploadedUrl);
+      showToast('Product image uploaded.', 'success');
     } catch (err) {
       console.error('Edit product image upload error:', err);
       const msg =
@@ -727,20 +549,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       setFeedback({ type: 'error', text: msg });
       showToast('Upload failed. Please try again.', 'error');
     } finally {
-      setIsEditCompressing(false);
+      setUploadingEditProductImage(false);
     }
-  };
-
-  const handleAddEditImageUrl = () => {
-    const trimmed = editProdImageUrlInput.trim();
-    if (!trimmed) return;
-    if (editProdImages.length >= 4) {
-      showToast('Maximum 4 images allowed per product.', 'error');
-      return;
-    }
-    setEditProdImages((prev) => [...prev, trimmed].slice(0, 4));
-    setEditProdImageUrlInput('');
-    showToast('Added image URL.', 'success');
   };
 
   const handleSaveEditedProduct = async (e: React.FormEvent) => {
@@ -749,6 +559,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     const numericPrice = Number(editProdPrice);
     const trimmedOrig = editProdOriginalPrice.trim();
     const numericOriginalPrice = trimmedOrig ? Number(trimmedOrig) : null;
+    const trimmedImageUrl = editProdImageUrl.trim();
 
     if (!editProdTitle.trim() || editProdTitle.trim().length < 2) {
       const msg = 'Enter a valid product name.';
@@ -771,14 +582,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       showToast(msg, 'error');
       return;
     }
-    if (editProdImages.length < 2) {
-      const msg = 'Please keep at least 2 images (minimum 2, maximum 4).';
-      setFeedback({ type: 'error', text: msg });
-      showToast(msg, 'error');
-      return;
-    }
-    if (editProdImages.length > 4) {
-      const msg = 'Maximum 4 images allowed per product.';
+    if (!trimmedImageUrl) {
+      const msg = 'Please upload a product image or provide an image URL.';
       setFeedback({ type: 'error', text: msg });
       showToast(msg, 'error');
       return;
@@ -822,7 +627,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
           availability: nextAvailability,
           stock: nextStock,
           description: editProdDescription.trim(),
-          images: editProdImages.slice(0, 4),
+          imageUrl: trimmedImageUrl,
         },
         'product_updated',
         `Updated "${updatedTitle}" (${isSoldSelection ? 'Sold' : 'Live'})`,
@@ -1121,7 +926,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                         {/* Left: Square Thumbnail Image */}
                         <div className="w-24 h-24 sm:w-28 sm:h-28 aspect-square rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
                           <ProductImage
-                            src={p.images?.[0]}
+                            src={p.imageUrl}
                             alt={p.name}
                             className="w-full h-full object-cover"
                           />
@@ -1440,103 +1245,64 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     />
                   </div>
 
-                  {/* Multi-Image Manager (Min 2, Max 4) */}
+                  {/* Single Product Image */}
                   <div className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="block text-xs font-semibold text-slate-700">
-                        Product Images (Min 2, Max 4) *
-                      </label>
-                      <span
-                        className={`text-xs font-mono font-semibold tabular-nums ${
-                          editProdImages.length < 2
-                            ? 'text-rose-600'
-                            : 'text-[#2563EB]'
-                        }`}
-                      >
-                        {editProdImages.length} / 4 images
-                      </span>
-                    </div>
+                    <label
+                      htmlFor="edit-product-image-url"
+                      className="block text-xs font-semibold text-slate-700"
+                    >
+                      Product Image *
+                    </label>
 
                     <div className="flex flex-col sm:flex-row gap-2">
                       <input
                         ref={editProductImageFileInputRef}
                         type="file"
                         accept="image/*"
-                        multiple
                         onChange={handleEditProductImageUpload}
                         className="hidden"
                       />
                       <button
                         type="button"
-                        disabled={
-                          isEditCompressing ||
-                          busy ||
-                          editProdImages.length >= 4
-                        }
+                        disabled={uploadingEditProductImage || busy}
                         onClick={() => editProductImageFileInputRef.current?.click()}
                         className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 text-xs font-semibold text-slate-700 cursor-pointer shrink-0"
                       >
-                        {isEditCompressing ? (
+                        {uploadingEditProductImage ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2563EB]" />
                         ) : (
                           <Upload className="w-3.5 h-3.5 text-[#2563EB]" />
                         )}
                         <span>
-                          {isEditCompressing
-                            ? 'Compressing...'
-                            : 'Upload Images'}
+                          {uploadingEditProductImage ? 'Uploading...' : 'Upload Image'}
                         </span>
                       </button>
 
-                      <div className="flex flex-1 gap-2 min-w-0">
-                        <input
-                          type="text"
-                          value={editProdImageUrlInput}
-                          onChange={(e) => setEditProdImageUrlInput(e.target.value)}
-                          placeholder="Or paste image URL (https://...)"
-                          disabled={editProdImages.length >= 4}
-                          className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-sm text-[#0F172A] disabled:bg-slate-50"
+                      <input
+                        id="edit-product-image-url"
+                        type="text"
+                        value={editProdImageUrl}
+                        onChange={(e) => setEditProdImageUrl(e.target.value)}
+                        placeholder="Or paste product image URL (https://...)"
+                        className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-sm text-[#0F172A]"
+                      />
+                    </div>
+
+                    {editProdImageUrl.trim() && (
+                      <div className="relative w-32 aspect-square rounded-xl border border-slate-200 overflow-hidden bg-slate-50">
+                        <ProductImage
+                          src={editProdImageUrl.trim()}
+                          alt={editProdTitle || 'Product preview'}
+                          className="w-full h-full object-cover"
                         />
                         <button
                           type="button"
-                          disabled={!editProdImageUrlInput.trim() || editProdImages.length >= 4}
-                          onClick={handleAddEditImageUrl}
-                          className="px-3 py-2 rounded-xl bg-[#EFF6FF] hover:bg-[#DBEAFE] disabled:opacity-50 text-[#1E3A8A] text-xs font-semibold cursor-pointer shrink-0"
+                          onClick={() => setEditProdImageUrl('')}
+                          aria-label="Remove product image"
+                          className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-xs hover:bg-rose-700 cursor-pointer"
                         >
-                          Add URL
+                          <X className="w-3.5 h-3.5" />
                         </button>
-                      </div>
-                    </div>
-
-                    {editProdImages.length > 0 && (
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                        {editProdImages.map((imgUrl, idx) => (
-                          <div
-                            key={`${imgUrl.slice(0, 24)}_${idx}`}
-                            className="relative aspect-square rounded-xl border border-slate-200 overflow-hidden bg-slate-50"
-                          >
-                            <ProductImage
-                              src={imgUrl}
-                              alt={`Product image ${idx + 1}`}
-                              className="w-full h-full object-cover"
-                            />
-                            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#0F172A]/75 text-white text-[10px] font-bold">
-                              {idx === 0 ? 'Cover' : `#${idx + 1}`}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setEditProdImages((prev) =>
-                                  prev.filter((_, i) => i !== idx)
-                                )
-                              }
-                              aria-label={`Remove image ${idx + 1}`}
-                              className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-xs hover:bg-rose-700 cursor-pointer"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        ))}
                       </div>
                     )}
                   </div>
@@ -1551,7 +1317,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     </button>
                     <button
                       type="submit"
-                      disabled={busy || isEditCompressing}
+                      disabled={busy || uploadingEditProductImage}
                       className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer"
                     >
                       <Check className="w-4 h-4" />
@@ -1712,104 +1478,67 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               </div>
 
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="admin-new-product-image-url"
-                    className="block text-xs font-semibold text-slate-700"
-                  >
-                    Product Images (Min 2, Max 4) *
-                  </label>
-                  <span
-                    className={`text-xs font-mono font-semibold tabular-nums ${
-                      newImages.length < 2 ? 'text-rose-600' : 'text-[#15803D]'
-                    }`}
-                  >
-                    {newImages.length} / 4 images
-                  </span>
-                </div>
+                <label
+                  htmlFor="admin-new-product-image-url"
+                  className="block text-xs font-semibold text-slate-700"
+                >
+                  Product Image *
+                </label>
 
                 <div className="flex flex-col sm:flex-row gap-2.5">
                   <input
                     ref={productImageFileInputRef}
                     type="file"
                     accept="image/*"
-                    multiple
                     onChange={handleProductImageUpload}
                     className="hidden"
                   />
                   <button
                     type="button"
-                    disabled={
-                      isCompressing || busy || newImages.length >= 4
-                    }
+                    disabled={uploadingProductImage || busy}
                     onClick={() => productImageFileInputRef.current?.click()}
                     className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 text-xs font-semibold text-slate-700 cursor-pointer shrink-0"
                   >
-                    {isCompressing ? (
+                    {uploadingProductImage ? (
                       <Loader2 className="w-4 h-4 animate-spin text-[#15803D]" />
                     ) : (
                       <Upload className="w-4 h-4 text-[#15803D]" />
                     )}
                     <span>
-                      {isCompressing ? 'Compressing...' : 'Upload Images'}
+                      {uploadingProductImage ? 'Uploading...' : 'Upload Image'}
                     </span>
                   </button>
-                  <div className="flex flex-1 gap-2 min-w-0">
-                    <input
-                      id="admin-new-product-image-url"
-                      type="text"
-                      value={newImageUrlInput}
-                      onChange={(e) => setNewImageUrlInput(e.target.value)}
-                      placeholder="Or paste product image URL (https://...)"
-                      disabled={newImages.length >= 4}
-                      className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#16A34A] disabled:bg-slate-50"
+                  <input
+                    id="admin-new-product-image-url"
+                    type="text"
+                    value={newImageUrl}
+                    onChange={(e) => setNewImageUrl(e.target.value)}
+                    placeholder="Or paste product image URL (https://...)"
+                    className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#16A34A]"
+                  />
+                </div>
+
+                {newImageUrl.trim() ? (
+                  <div className="relative w-36 aspect-square rounded-xl border border-slate-200 overflow-hidden bg-slate-50">
+                    <ProductImage
+                      src={newImageUrl.trim()}
+                      alt={newTitle || 'Product preview'}
+                      className="w-full h-full object-cover"
                     />
                     <button
                       type="button"
-                      disabled={!newImageUrlInput.trim() || newImages.length >= 4}
-                      onClick={handleAddNewImageUrl}
-                      className="px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-[#15803D] text-xs font-semibold cursor-pointer shrink-0"
+                      onClick={() => setNewImageUrl('')}
+                      aria-label="Remove product image"
+                      className="absolute top-2 right-2 w-6 h-6 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center shadow-xs cursor-pointer"
                     >
-                      Add URL
+                      <X className="w-3.5 h-3.5" />
                     </button>
-                  </div>
-                </div>
-
-                {newImages.length > 0 ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-                    {newImages.map((imgUrl, idx) => (
-                      <div
-                        key={`${imgUrl.slice(0, 24)}_${idx}`}
-                        className="relative aspect-square rounded-xl border border-slate-200 overflow-hidden bg-slate-50"
-                      >
-                        <ProductImage
-                          src={imgUrl}
-                          alt={`Product preview ${idx + 1}`}
-                          className="w-full h-full object-cover"
-                        />
-                        <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-slate-900/75 text-white text-[10px] font-bold">
-                          {idx === 0 ? 'Cover' : `#${idx + 1}`}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setNewImages((prev) =>
-                              prev.filter((_, i) => i !== idx)
-                            )
-                          }
-                          aria-label={`Remove image ${idx + 1}`}
-                          className="absolute top-2 right-2 w-6 h-6 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center shadow-xs cursor-pointer"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
                   </div>
                 ) : (
                   <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-4 flex items-center gap-2.5 text-xs text-slate-500">
                     <ImageIcon className="w-4 h-4 text-slate-400 shrink-0" />
                     <span>
-                      Upload 2 to 4 photos from your device (auto-compressed) or add image URLs before publishing.
+                      Select 1 product photo to upload directly to Firebase Storage or paste an image URL.
                     </span>
                   </div>
                 )}
@@ -1818,7 +1547,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-3">
                 <button
                   type="submit"
-                  disabled={busy || isCompressing}
+                  disabled={busy || uploadingProductImage}
                   className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />

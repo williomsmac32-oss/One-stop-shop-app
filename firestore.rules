@@ -82,20 +82,6 @@ service cloud.firestore {
         ];
     }
 
-    function isValidImageList(images) {
-      return images is list
-        && images.size() >= 1
-        && images.size() <= 8
-        && images[0] is string && images[0].size() >= 1 && images[0].size() <= 500000
-        && (images.size() < 2 || (images[1] is string && images[1].size() >= 1 && images[1].size() <= 500000))
-        && (images.size() < 3 || (images[2] is string && images[2].size() >= 1 && images[2].size() <= 500000))
-        && (images.size() < 4 || (images[3] is string && images[3].size() >= 1 && images[3].size() <= 500000))
-        && (images.size() < 5 || (images[4] is string && images[4].size() >= 1 && images[4].size() <= 500000))
-        && (images.size() < 6 || (images[5] is string && images[5].size() >= 1 && images[5].size() <= 500000))
-        && (images.size() < 7 || (images[6] is string && images[6].size() >= 1 && images[6].size() <= 500000))
-        && (images.size() < 8 || (images[7] is string && images[7].size() >= 1 && images[7].size() <= 500000));
-    }
-
     // =========================================================
     // Entity Validation Blueprints
     // =========================================================
@@ -308,13 +294,13 @@ service cloud.firestore {
     function isValidProduct(data) {
       return data.keys().hasAll([
           'id', 'sellerId', 'storeName', 'sellerWhatsapp', 'name', 'description',
-          'price', 'currency', 'categoryId', 'categoryName', 'images',
+          'price', 'currency', 'categoryId', 'categoryName', 'imageUrl',
           'stock', 'availability', 'status', 'featured', 'popularityScore',
           'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'id', 'sellerId', 'sellerName', 'storeName', 'sellerWhatsapp', 'name', 'description',
-          'price', 'originalPrice', 'currency', 'categoryId', 'categoryName', 'condition', 'images',
+          'price', 'originalPrice', 'currency', 'categoryId', 'categoryName', 'condition', 'imageUrl',
           'stock', 'availability', 'status', 'rejectionReason', 'featured',
           'popularityScore', 'isSample', 'createdAt', 'updatedAt'
         ])
@@ -332,7 +318,7 @@ service cloud.firestore {
         && isValidId(data.categoryId)
         && data.categoryName is string && data.categoryName.size() >= 2 && data.categoryName.size() <= 80
         && (!('condition' in data) || data.condition in ['Brand New', 'Fairly Used', 'Used', 'Refurbished'])
-        && isValidImageList(data.images)
+        && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 500000
         && (data.stock is int || data.stock is float) && data.stock >= 0 && data.stock <= 1000000
         && data.availability in ['in_stock', 'limited', 'out_of_stock']
         && data.status in ['pending', 'approved', 'rejected', 'live']
@@ -850,7 +836,7 @@ service cloud.firestore {
         && isValidCategoryRef(incoming().categoryId)
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'name', 'description', 'price', 'originalPrice', 'currency', 'categoryId', 'categoryName',
-          'condition', 'images', 'stock', 'availability', 'status', 'rejectionReason',
+          'condition', 'imageUrl', 'stock', 'availability', 'status', 'rejectionReason',
           'featured', 'popularityScore', 'sellerName', 'storeName', 'sellerWhatsapp', 'isSample', 'updatedAt'
         ]);
 

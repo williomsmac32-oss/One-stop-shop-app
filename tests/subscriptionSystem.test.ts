@@ -44,7 +44,7 @@ const baseProduct: Product = {
   currency: 'NGN',
   categoryId: 'laptops',
   categoryName: 'Laptops',
-  images: ['https://example.com/laptop.jpg'],
+  imageUrl: 'https://example.com/laptop.jpg',
   stock: 4,
   availability: 'in_stock',
   status: 'approved',

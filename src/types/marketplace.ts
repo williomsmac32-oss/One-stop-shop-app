@@ -386,7 +386,7 @@ export interface Product {
   universityName?: string;
   condition?: ProductCondition;
   specifications?: ProductSpecifications;
-  images: string[];
+  imageUrl: string;
   stock: number;
   availability: ProductAvailability;
   status: ProductStatus;

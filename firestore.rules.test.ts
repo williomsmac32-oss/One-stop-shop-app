@@ -148,7 +148,7 @@ export const DIRTY_DOZEN_TESTS: DirtyDozenCase[] = [
   },
   {
     id: 12,
-    name: 'ID & Value Poisoning (Negative Price / Empty Images)',
+    name: 'ID & Value Poisoning (Negative Price / Empty Image)',
     collection: 'products/bad$id',
     actor: 'seller',
     operation: 'create',
@@ -156,7 +156,7 @@ export const DIRTY_DOZEN_TESTS: DirtyDozenCase[] = [
     payload: {
       id: 'bad$id',
       price: -100,
-      images: [],
+      imageUrl: '',
     },
   },
   {

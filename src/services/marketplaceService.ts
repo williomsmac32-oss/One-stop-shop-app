@@ -321,12 +321,15 @@ export function normalizeProduct(rawInput: unknown, docId = ''): Product {
     string,
     unknown
   >;
-  const rawImages = Array.isArray(raw.images)
-    ? raw.images.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
-    : [];
   const rawImageUrl =
-    typeof raw.imageUrl === 'string' && raw.imageUrl.trim() ? [raw.imageUrl.trim()] : [];
-  const images = rawImages.length > 0 ? rawImages : rawImageUrl;
+    typeof raw.imageUrl === 'string' && raw.imageUrl.trim()
+      ? raw.imageUrl.trim()
+      : Array.isArray(raw.images)
+      ? raw.images.find(
+          (item): item is string => typeof item === 'string' && item.trim().length > 0
+        )?.trim() || ''
+      : '';
+  const imageUrl = rawImageUrl;
 
   const rawStatus = String(raw.status || 'live');
   const status: ProductStatus =
@@ -431,8 +434,11 @@ export function normalizeProduct(rawInput: unknown, docId = ''): Product {
       ? raw.title.trim()
       : 'Product';
 
+  const rawRest = { ...(raw as Record<string, unknown>) };
+  delete rawRest.images;
+
   return {
-    ...(raw as unknown as Product),
+    ...(rawRest as unknown as Product),
     id: String(raw.id || docId || createSafeId('prod')),
     sellerId: String(raw.sellerId || 'admin'),
     sellerName,
@@ -453,7 +459,7 @@ export function normalizeProduct(rawInput: unknown, docId = ''): Product {
     universityId: undefined,
     universityCode: undefined,
     universityName: undefined,
-    images,
+    imageUrl,
     stock,
     availability,
     status,
@@ -1646,7 +1652,7 @@ export interface ProductSubmissionInput {
   universityName?: string;
   condition?: ProductCondition;
   specifications?: ProductSpecifications;
-  images: string[];
+  imageUrl: string;
   stock: number;
   availability: ProductAvailability;
   storeName: string;
@@ -1670,10 +1676,7 @@ export async function createSellerProduct(
 
   const productId = createSafeId('prod');
   const path = `products/${productId}`;
-  const cleanImages = input.images
-    .map((url) => trimTo(url, 1500))
-    .filter(Boolean)
-    .slice(0, 8);
+  const cleanImageUrl = trimTo(input.imageUrl, 1500);
   const cleanedSpecs = cleanSpecifications(input.specifications);
 
   const payload: Record<string, unknown> = {
@@ -1687,7 +1690,7 @@ export async function createSellerProduct(
     currency: input.currency,
     categoryId: trimTo(input.categoryId, 128),
     categoryName: trimTo(input.categoryName, 80),
-    images: cleanImages,
+    imageUrl: cleanImageUrl,
     stock: Math.max(0, Math.floor(Number(input.stock))),
     availability: input.availability,
     // Approved sellers publish unlimited products live without per-product admin review
@@ -1744,10 +1747,7 @@ export async function updateSellerProduct(
   }
 
   const path = `products/${productId}`;
-  const cleanImages = input.images
-    .map((url) => trimTo(url, 1500))
-    .filter(Boolean)
-    .slice(0, 8);
+  const cleanImageUrl = trimTo(input.imageUrl, 1500);
   const cleanedSpecs = cleanSpecifications(input.specifications);
 
   const nextStatus: ProductStatus =
@@ -1760,7 +1760,7 @@ export async function updateSellerProduct(
     currency: input.currency,
     categoryId: trimTo(input.categoryId, 128),
     categoryName: trimTo(input.categoryName, 80),
-    images: cleanImages,
+    imageUrl: cleanImageUrl,
     stock: Math.max(0, Math.floor(Number(input.stock))),
     availability: input.availability,
     storeName: trimTo(input.storeName, 100),
@@ -3038,7 +3038,7 @@ export async function adminModerateProduct(
     price: number;
     originalPrice: number | null;
     condition: ProductCondition;
-    images: string[];
+    imageUrl: string;
     stock: number;
     availability: ProductAvailability;
     categoryId: string;
@@ -3099,13 +3099,10 @@ export async function adminModerateProduct(
     cleanUpdates.condition = updates.condition;
     overlayPatch.condition = updates.condition;
   }
-  if (updates.images !== undefined) {
-    const val = updates.images
-      .map((u) => String(u || '').trim().slice(0, 500000))
-      .filter(Boolean)
-      .slice(0, 8);
-    cleanUpdates.images = val;
-    overlayPatch.images = val;
+  if (updates.imageUrl !== undefined) {
+    const val = String(updates.imageUrl || '').trim().slice(0, 500000);
+    cleanUpdates.imageUrl = val;
+    overlayPatch.imageUrl = val;
   }
   if (updates.stock !== undefined) {
     const val = Math.max(0, Math.floor(Number(updates.stock)));
@@ -3171,10 +3168,7 @@ export async function adminModerateProduct(
               `${merged.description || merged.name} — Available on ONE STOP SHOP.`,
               4000
             );
-      const safeImages =
-        Array.isArray(merged.images) && merged.images.length > 0
-          ? merged.images.map((u) => String(u || '').trim().slice(0, 500000)).filter(Boolean).slice(0, 8)
-          : [];
+      const safeImageUrl = String(merged.imageUrl || '').trim().slice(0, 500000);
 
       const docPayload: Record<string, unknown> = {
         id: productId,
@@ -3189,7 +3183,7 @@ export async function adminModerateProduct(
         categoryId: trimTo(merged.categoryId || 'other', 128) || 'other',
         categoryName: trimTo(merged.categoryName || 'General', 80) || 'General',
         condition: merged.condition || 'Brand New',
-        images: safeImages.length > 0 ? safeImages : [MARKETPLACE_ASSETS.heroBanner],
+        imageUrl: safeImageUrl || MARKETPLACE_ASSETS.heroBanner,
         stock: Math.max(0, Math.floor(Number(merged.stock ?? 1))),
         availability: merged.availability || 'in_stock',
         status: merged.status || 'live',
@@ -3226,8 +3220,7 @@ export interface AdminDirectProductInput {
   categoryName: string;
   description: string;
   condition: ProductCondition;
-  images?: string[];
-  imageUrl?: string;
+  imageUrl: string;
   sellerWhatsapp?: string;
 }
 
@@ -3238,13 +3231,7 @@ export async function adminCreateDirectProduct(
   const cleanDescription = trimTo(input.description, 4000);
   const cleanCategoryId = trimTo(input.categoryId, 128) || 'other';
   const cleanCategoryName = trimTo(input.categoryName, 80) || 'General';
-  const cleanImages = Array.isArray(input.images)
-    ? input.images
-        .map((img) => String(img || '').trim().slice(0, 500000))
-        .filter(Boolean)
-    : input.imageUrl?.trim()
-    ? [input.imageUrl.trim().slice(0, 500000)]
-    : [];
+  const cleanImageUrl = trimTo(input.imageUrl, 500000);
   const numericPrice = Number(input.price);
   const numericOriginalPrice =
     input.originalPrice !== undefined && Number.isFinite(Number(input.originalPrice))
@@ -3263,11 +3250,8 @@ export async function adminCreateDirectProduct(
   ) {
     throw new Error('Original Price must be greater than zero when provided.');
   }
-  if (cleanImages.length < 2) {
-    throw new Error('Please upload or add at least 2 product images.');
-  }
-  if (cleanImages.length > 4) {
-    throw new Error('A maximum of 4 product images is allowed.');
+  if (!cleanImageUrl) {
+    throw new Error('Please upload a product image or provide an image URL.');
   }
   if (cleanDescription.length < 10) {
     throw new Error('Product description must be at least 10 characters.');
@@ -3296,7 +3280,7 @@ export async function adminCreateDirectProduct(
       categoryId: cleanCategoryId,
       categoryName: cleanCategoryName,
       condition: input.condition || 'Brand New',
-      images: cleanImages,
+      imageUrl: cleanImageUrl,
       stock: 1,
       availability: 'in_stock' as ProductAvailability,
       status: 'live' as ProductStatus,
@@ -3329,7 +3313,7 @@ export async function adminCreateDirectProduct(
     categoryId: cleanCategoryId,
     categoryName: cleanCategoryName,
     condition: input.condition || 'Brand New',
-    images: cleanImages,
+    imageUrl: cleanImageUrl,
     stock: 1,
     availability: 'in_stock' as ProductAvailability,
     status: 'live' as ProductStatus,
