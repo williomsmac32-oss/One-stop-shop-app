@@ -1,0 +1,6 @@
+{
+  "name": "Campus Market",
+  "description": "Campus Market — Direct single-owner online store for electronics, gadgets, fashion, home essentials, and WhatsApp ordering.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,960 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================
+    // Global Hardened Primitives
+    // =========================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isPrimaryAdmin() {
+      return isVerified() && request.auth.token.email == 'williomsmac17@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'williomsmac17@gmail.com' ||
+        request.auth.token.admin == true ||
+        request.auth.token.role == 'admin' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isApprovedActiveSeller(uid) {
+      return exists(/databases/$(database)/documents/sellers/$(uid))
+        && get(/databases/$(database)/documents/sellers/$(uid)).data.status == 'approved'
+        && (
+          (
+            'isSample' in get(/databases/$(database)/documents/sellers/$(uid)).data
+            && get(/databases/$(database)/documents/sellers/$(uid)).data.isSample == true
+          ) || (
+            (
+              !('sellerApplicationStatus' in get(/databases/$(database)/documents/sellers/$(uid)).data)
+              || get(/databases/$(database)/documents/sellers/$(uid)).data.sellerApplicationStatus == 'approved'
+            ) && (
+              !('paymentStatus' in get(/databases/$(database)/documents/sellers/$(uid)).data)
+              || get(/databases/$(database)/documents/sellers/$(uid)).data.paymentStatus == 'verified'
+            ) && (
+              'subscriptionStatus' in get(/databases/$(database)/documents/sellers/$(uid)).data
+              && get(/databases/$(database)/documents/sellers/$(uid)).data.subscriptionStatus == 'active'
+            ) && (
+              'subscriptionExpiryDate' in get(/databases/$(database)/documents/sellers/$(uid)).data
+              && get(/databases/$(database)/documents/sellers/$(uid)).data.subscriptionExpiryDate is timestamp
+              && request.time < get(/databases/$(database)/documents/sellers/$(uid)).data.subscriptionExpiryDate
+            )
+          )
+        );
+    }
+
+    function isValidCategoryRef(categoryId) {
+      return exists(/databases/$(database)/documents/categories/$(categoryId)) ||
+        categoryId in [
+          'phones', 'laptops', 'electronics', 'fashion', 'shoes',
+          'furniture', 'home-living', 'beauty', 'sports',
+          'accessories', 'appliances', 'gaming', 'other'
+        ];
+    }
+
+    function isValidImageList(images) {
+      return images is list
+        && images.size() >= 1
+        && images.size() <= 8
+        && images[0] is string && images[0].size() >= 1 && images[0].size() <= 500000
+        && (images.size() < 2 || (images[1] is string && images[1].size() >= 1 && images[1].size() <= 500000))
+        && (images.size() < 3 || (images[2] is string && images[2].size() >= 1 && images[2].size() <= 500000))
+        && (images.size() < 4 || (images[3] is string && images[3].size() >= 1 && images[3].size() <= 500000))
+        && (images.size() < 5 || (images[4] is string && images[4].size() >= 1 && images[4].size() <= 500000))
+        && (images.size() < 6 || (images[5] is string && images[5].size() >= 1 && images[5].size() <= 500000))
+        && (images.size() < 7 || (images[6] is string && images[6].size() >= 1 && images[6].size() <= 500000))
+        && (images.size() < 8 || (images[7] is string && images[7].size() >= 1 && images[7].size() <= 500000));
+    }
+
+    // =========================================================
+    // Entity Validation Blueprints
+    // =========================================================
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000))
+        && data.role in ['buyer', 'seller', 'admin']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFavorite(data, productId) {
+      return data.keys().hasAll(['productId', 'createdAt'])
+        && data.keys().hasOnly(['productId', 'createdAt'])
+        && isValidId(data.productId)
+        && data.productId == productId
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserSubProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'username', 'email', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'email', 'photoURL', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 80
+        && data.email is string && data.email.size() <= 254
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 300000))
+        && data.status in ['Active Buyer', 'Verified']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserOrder(data, orderId) {
+      return data.keys().hasAll(['id', 'productId', 'productName', 'price', 'createdAt', 'createdAtMs'])
+        && data.keys().hasOnly([
+          'id', 'productId', 'productName', 'price', 'numericPrice',
+          'currency', 'imageUrl', 'whatsappNumber', 'createdAt', 'createdAtMs'
+        ])
+        && isValidId(data.id)
+        && data.id == orderId
+        && data.productId is string && data.productId.size() >= 1 && data.productId.size() <= 128
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 180
+        && data.price is string && data.price.size() >= 1 && data.price.size() <= 60
+        && (!('numericPrice' in data) || data.numericPrice is int || data.numericPrice is float)
+        && (!('currency' in data) || data.currency in ['NGN', 'USD', 'GBP', 'EUR'])
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 300000))
+        && (!('whatsappNumber' in data) || (data.whatsappNumber is string && data.whatsappNumber.size() <= 24))
+        && data.createdAt is timestamp
+        && (data.createdAtMs is int || data.createdAtMs is float);
+    }
+
+    function isValidSeller(data) {
+      return data.keys().hasAll(['uid', 'storeName', 'whatsappNumber', 'location', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'storeName', 'ownerFullName', 'email', 'phoneNumber',
+          'studentId', 'studentIdCardUrl', 'profilePhotoUrl', 'emailVerified',
+          'universityId', 'universityCode', 'universityName',
+          'businessDescription', 'whatsappNumber', 'location', 'logoUrl',
+          'status', 'sellerApplicationStatus', 'paymentStatus', 'paymentReference',
+          'subscriptionStatus', 'subscriptionStartDate', 'subscriptionExpiryDate',
+          'lastRenewalDate', 'renewalPaymentStatus', 'renewalClaimSubmittedAt',
+          'renewalRejectionReason', 'lastPaymentRecordId',
+          'registrationFeeAmount', 'paymentClaimSubmittedAt',
+          'verifiedByAdminUid', 'verifiedAt', 'approvalNotificationDismissed',
+          'rejectionReason', 'isSample', 'isDemoContact', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 100
+        && (!('ownerFullName' in data) || (data.ownerFullName is string && data.ownerFullName.size() <= 120))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 254))
+        && (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 24))
+        && (!('studentId' in data) || (data.studentId is string && data.studentId.size() <= 64))
+        && (!('studentIdCardUrl' in data) || (data.studentIdCardUrl is string && data.studentIdCardUrl.size() <= 1000))
+        && (!('profilePhotoUrl' in data) || (data.profilePhotoUrl is string && data.profilePhotoUrl.size() <= 1000))
+        && (!('emailVerified' in data) || data.emailVerified is bool)
+        && (!('universityId' in data) || (data.universityId is string && data.universityId.size() <= 64))
+        && (!('universityCode' in data) || (data.universityCode is string && data.universityCode.size() <= 20))
+        && (!('universityName' in data) || (data.universityName is string && data.universityName.size() <= 140))
+        && (!('businessDescription' in data) || (data.businessDescription is string && data.businessDescription.size() <= 800))
+        && data.whatsappNumber is string && data.whatsappNumber.size() >= 7 && data.whatsappNumber.size() <= 20
+        && data.whatsappNumber.matches('^[0-9]{7,15}$')
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 120
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 1000))
+        && data.status in ['pending', 'approved', 'rejected', 'suspended']
+        && (!('sellerApplicationStatus' in data) || data.sellerApplicationStatus in ['awaiting_payment', 'pending_verification', 'approved', 'rejected'])
+        && (!('paymentStatus' in data) || data.paymentStatus in ['unpaid', 'pending', 'verified', 'rejected'])
+        && (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 128))
+        && (!('subscriptionStatus' in data) || data.subscriptionStatus in ['inactive', 'pending', 'active', 'expired', 'suspended'])
+        && (!('subscriptionStartDate' in data) || data.subscriptionStartDate is timestamp)
+        && (!('subscriptionExpiryDate' in data) || data.subscriptionExpiryDate is timestamp)
+        && (!('lastRenewalDate' in data) || data.lastRenewalDate is timestamp)
+        && (!('renewalPaymentStatus' in data) || data.renewalPaymentStatus in ['none', 'pending', 'verified', 'rejected'])
+        && (!('renewalClaimSubmittedAt' in data) || data.renewalClaimSubmittedAt is timestamp)
+        && (!('renewalRejectionReason' in data) || (data.renewalRejectionReason is string && data.renewalRejectionReason.size() <= 500))
+        && (!('lastPaymentRecordId' in data) || (data.lastPaymentRecordId is string && data.lastPaymentRecordId.size() <= 128))
+        && (!('registrationFeeAmount' in data) || ((data.registrationFeeAmount is int || data.registrationFeeAmount is float) && data.registrationFeeAmount == 2000))
+        && (!('paymentClaimSubmittedAt' in data) || data.paymentClaimSubmittedAt is timestamp)
+        && (!('verifiedByAdminUid' in data) || (data.verifiedByAdminUid is string && data.verifiedByAdminUid.size() <= 128))
+        && (!('verifiedAt' in data) || data.verifiedAt is timestamp)
+        && (!('approvalNotificationDismissed' in data) || data.approvalNotificationDismissed is bool)
+        && (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 500))
+        && (!('isSample' in data) || data.isSample is bool)
+        && (!('isDemoContact' in data) || data.isDemoContact is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSellerPaymentClaim(data) {
+      return data.keys().hasAll([
+          'sellerUid', 'fullName', 'email', 'phoneNumber',
+          'universityId', 'universityCode', 'universityName',
+          'storeName', 'whatsappNumber', 'location',
+          'amount', 'currency', 'paymentStatus', 'sellerApplicationStatus',
+          'submittedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'sellerUid', 'fullName', 'email', 'phoneNumber',
+          'studentId', 'studentIdCardUrl', 'profilePhotoUrl',
+          'universityId', 'universityCode', 'universityName',
+          'storeName', 'businessDescription', 'whatsappNumber', 'location',
+          'amount', 'currency', 'paymentType', 'paymentRecordId', 'paymentReference',
+          'paymentStatus', 'sellerApplicationStatus',
+          'previousExpiryDate', 'approvedStartDate', 'approvedExpiryDate',
+          'submittedAt', 'createdAt', 'updatedAt',
+          'verifiedByAdminUid', 'verifiedAt', 'rejectionReason'
+        ])
+        && isValidId(data.sellerUid)
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.phoneNumber is string && data.phoneNumber.size() >= 7 && data.phoneNumber.size() <= 24
+        && (!('studentId' in data) || (data.studentId is string && data.studentId.size() <= 64))
+        && (!('studentIdCardUrl' in data) || (data.studentIdCardUrl is string && data.studentIdCardUrl.size() <= 1000))
+        && (!('profilePhotoUrl' in data) || (data.profilePhotoUrl is string && data.profilePhotoUrl.size() <= 1000))
+        && data.universityId is string && data.universityId.size() >= 1 && data.universityId.size() <= 64
+        && data.universityCode is string && data.universityCode.size() >= 1 && data.universityCode.size() <= 20
+        && data.universityName is string && data.universityName.size() >= 2 && data.universityName.size() <= 140
+        && data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 100
+        && (!('businessDescription' in data) || (data.businessDescription is string && data.businessDescription.size() <= 800))
+        && data.whatsappNumber is string && data.whatsappNumber.size() >= 7 && data.whatsappNumber.size() <= 20
+        && data.whatsappNumber.matches('^[0-9]{7,15}$')
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 120
+        && (data.amount is int || data.amount is float) && data.amount == 2000
+        && data.currency == 'NGN'
+        && (!('paymentType' in data) || data.paymentType in ['initial', 'renewal'])
+        && (!('paymentRecordId' in data) || (data.paymentRecordId is string && data.paymentRecordId.size() <= 128))
+        && (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 128))
+        && data.paymentStatus in ['pending', 'verified', 'rejected']
+        && data.sellerApplicationStatus in ['pending_verification', 'approved', 'rejected']
+        && (!('previousExpiryDate' in data) || data.previousExpiryDate is timestamp)
+        && (!('approvedStartDate' in data) || data.approvedStartDate is timestamp)
+        && (!('approvedExpiryDate' in data) || data.approvedExpiryDate is timestamp)
+        && data.submittedAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('verifiedByAdminUid' in data) || (data.verifiedByAdminUid is string && data.verifiedByAdminUid.size() <= 128))
+        && (!('verifiedAt' in data) || data.verifiedAt is timestamp)
+        && (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 500));
+    }
+
+    function isValidSubscriptionPayment(data, paymentId) {
+      return data.keys().hasAll([
+          'id', 'sellerUid', 'storeName', 'fullName', 'email', 'phoneNumber',
+          'whatsappNumber', 'paymentType', 'amount', 'currency', 'paymentStatus',
+          'submittedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'sellerUid', 'storeName', 'fullName', 'email', 'phoneNumber',
+          'studentId', 'studentIdCardUrl', 'profilePhotoUrl',
+          'whatsappNumber', 'universityId', 'universityCode', 'universityName',
+          'paymentType', 'paymentReference', 'amount', 'currency', 'paymentStatus',
+          'previousExpiryDate', 'approvedStartDate', 'approvedExpiryDate',
+          'verifiedByAdminUid', 'verifiedAt', 'rejectionReason',
+          'submittedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == paymentId
+        && isValidId(data.sellerUid)
+        && data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 100
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.phoneNumber is string && data.phoneNumber.size() >= 7 && data.phoneNumber.size() <= 24
+        && (!('studentId' in data) || (data.studentId is string && data.studentId.size() <= 64))
+        && (!('studentIdCardUrl' in data) || (data.studentIdCardUrl is string && data.studentIdCardUrl.size() <= 1000))
+        && (!('profilePhotoUrl' in data) || (data.profilePhotoUrl is string && data.profilePhotoUrl.size() <= 1000))
+        && data.whatsappNumber is string && data.whatsappNumber.size() >= 7 && data.whatsappNumber.size() <= 20
+        && data.whatsappNumber.matches('^[0-9]{7,15}$')
+        && (!('universityId' in data) || (data.universityId is string && data.universityId.size() <= 64))
+        && (!('universityCode' in data) || (data.universityCode is string && data.universityCode.size() <= 20))
+        && (!('universityName' in data) || (data.universityName is string && data.universityName.size() <= 140))
+        && data.paymentType in ['initial', 'renewal']
+        && (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 128))
+        && (data.amount is int || data.amount is float) && data.amount == 2000
+        && data.currency == 'NGN'
+        && data.paymentStatus in ['pending', 'verified', 'rejected']
+        && (!('previousExpiryDate' in data) || data.previousExpiryDate is timestamp)
+        && (!('approvedStartDate' in data) || data.approvedStartDate is timestamp)
+        && (!('approvedExpiryDate' in data) || data.approvedExpiryDate is timestamp)
+        && (!('verifiedByAdminUid' in data) || (data.verifiedByAdminUid is string && data.verifiedByAdminUid.size() <= 128))
+        && (!('verifiedAt' in data) || data.verifiedAt is timestamp)
+        && (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 500))
+        && data.submittedAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+          'id', 'sellerId', 'storeName', 'sellerWhatsapp', 'name', 'description',
+          'price', 'currency', 'categoryId', 'categoryName', 'images',
+          'stock', 'availability', 'status', 'featured', 'popularityScore',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'sellerId', 'sellerName', 'storeName', 'sellerWhatsapp', 'name', 'description',
+          'price', 'originalPrice', 'currency', 'categoryId', 'categoryName', 'condition', 'images',
+          'stock', 'availability', 'status', 'rejectionReason', 'featured',
+          'popularityScore', 'isSample', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.sellerId)
+        && (!('sellerName' in data) || (data.sellerName is string && data.sellerName.size() <= 120))
+        && data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 100
+        && data.sellerWhatsapp is string && data.sellerWhatsapp.size() >= 7 && data.sellerWhatsapp.size() <= 20
+        && data.sellerWhatsapp.matches('^[0-9]{7,15}$')
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 140
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 4000
+        && (data.price is int || data.price is float) && data.price > 0 && data.price <= 1000000000
+        && (!('originalPrice' in data) || ((data.originalPrice is int || data.originalPrice is float) && data.originalPrice >= 0 && data.originalPrice <= 1000000000))
+        && data.currency in ['NGN', 'USD', 'GBP', 'EUR']
+        && isValidId(data.categoryId)
+        && data.categoryName is string && data.categoryName.size() >= 2 && data.categoryName.size() <= 80
+        && (!('condition' in data) || data.condition in ['Brand New', 'Fairly Used', 'Used', 'Refurbished'])
+        && isValidImageList(data.images)
+        && (data.stock is int || data.stock is float) && data.stock >= 0 && data.stock <= 1000000
+        && data.availability in ['in_stock', 'limited', 'out_of_stock']
+        && data.status in ['pending', 'approved', 'rejected', 'live']
+        && (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 500))
+        && data.featured is bool
+        && (data.popularityScore is int || data.popularityScore is float) && data.popularityScore >= 0
+        && (!('isSample' in data) || data.isSample is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['id', 'name', 'slug', 'iconName', 'sortOrder', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'name', 'slug', 'iconName', 'imageUrl', 'description',
+          'sortOrder', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 80 && data.slug.matches('^[a-z0-9\\-]+$')
+        && data.iconName is string && data.iconName.size() >= 2 && data.iconName.size() <= 40
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 1000))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 300))
+        && (data.sortOrder is int || data.sortOrder is float) && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlatformSettings(data) {
+      return data.keys().hasAll(['id', 'heroTitle', 'heroSubtitle', 'heroCtaLabel', 'promoBannerActive', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'heroTitle', 'heroSubtitle', 'heroCtaLabel', 'heroImageUrl',
+          'promoBannerText', 'promoBannerActive', 'banners', 'sellerRegistrationFee',
+          'bankName', 'accountName', 'accountNumber', 'paymentInstructions',
+          'companyWhatsappNumber', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.heroTitle is string && data.heroTitle.size() >= 3 && data.heroTitle.size() <= 120
+        && data.heroSubtitle is string && data.heroSubtitle.size() >= 3 && data.heroSubtitle.size() <= 300
+        && data.heroCtaLabel is string && data.heroCtaLabel.size() >= 2 && data.heroCtaLabel.size() <= 40
+        && (!('heroImageUrl' in data) || (data.heroImageUrl is string && data.heroImageUrl.size() <= 500000))
+        && (!('promoBannerText' in data) || (data.promoBannerText is string && data.promoBannerText.size() <= 180))
+        && data.promoBannerActive is bool
+        && (!('banners' in data) || data.banners is list)
+        && (!('sellerRegistrationFee' in data) || ((data.sellerRegistrationFee is int || data.sellerRegistrationFee is float) && data.sellerRegistrationFee >= 0))
+        && (!('bankName' in data) || (data.bankName is string && data.bankName.size() <= 120))
+        && (!('accountName' in data) || (data.accountName is string && data.accountName.size() <= 120))
+        && (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 40))
+        && (!('paymentInstructions' in data) || (data.paymentInstructions is string && data.paymentInstructions.size() <= 1000))
+        && (!('companyWhatsappNumber' in data) || (data.companyWhatsappNumber is string && data.companyWhatsappNumber.size() <= 20 && (data.companyWhatsappNumber == '' || data.companyWhatsappNumber.matches('^[0-9]{7,15}$'))))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminConfig(data) {
+      return data.keys().hasAll(['id', 'password', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'password', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == 'adminConfig'
+        && data.password is string && data.password.size() >= 4 && data.password.size() <= 128
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStoreConfig(data) {
+      return data.keys().hasAll(['id', 'whatsappNumber', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'whatsappNumber', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == 'storeConfig'
+        && data.whatsappNumber is string
+        && data.whatsappNumber.size() >= 7
+        && data.whatsappNumber.size() <= 15
+        && data.whatsappNumber.matches('^[0-9]{7,15}$')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSplashScreensConfig(data) {
+      return data.keys().hasAll(['id', 'screens', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'screens', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == 'splashScreens'
+        && data.screens is list
+        && data.screens.size() == 3
+        && data.screens[0] is map
+        && data.screens[1] is map
+        && data.screens[2] is map
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLegalPolicies(data) {
+      return data.keys().hasAll(['id', 'privacyPolicy', 'termsOfService', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'privacyPolicy', 'termsOfService', 'registrationFeeOverride', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == 'legalPolicies'
+        && data.privacyPolicy is string && data.privacyPolicy.size() <= 15000
+        && data.termsOfService is string && data.termsOfService.size() <= 15000
+        && (!('registrationFeeOverride' in data) || ((data.registrationFeeOverride is int || data.registrationFeeOverride is float) && data.registrationFeeOverride >= 0))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'adminId', 'adminEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && data.keys().hasOnly(['id', 'adminId', 'adminEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.adminId)
+        && data.adminId == request.auth.uid
+        && data.adminEmail is string && data.adminEmail.size() >= 3 && data.adminEmail.size() <= 254
+        && data.action is string && data.action.size() >= 2 && data.action.size() <= 100
+        && data.targetType in ['seller', 'product', 'category', 'banner', 'user', 'system', 'payment', 'settings']
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
+        && data.details is string && data.details.size() >= 1 && data.details.size() <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminMember(data, adminId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && isValidId(data.uid)
+        && data.uid == adminId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================
+    // Collection Match Blocks
+    // =========================================================
+
+    // Users (PII Protected; only admin can upgrade role to seller)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isPrimaryAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming())
+        && incoming().uid == userId
+        && incoming().email == request.auth.token.email
+        && (incoming().role == 'buyer' || (isPrimaryAdmin() && incoming().role == 'admin'))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'role', 'updatedAt'])
+          ) || (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+
+      // Buyer Favorites Subcollection
+      match /favorites/{productId} {
+        allow get: if isValidId(userId) && isValidId(productId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(productId)
+          && isOwner(userId)
+          && isValidFavorite(incoming(), productId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(productId) && isOwner(userId);
+      }
+
+      // Buyer Profile Subcollection (users/{userId}/profile/{profileId})
+      match /profile/{profileId} {
+        allow get: if isValidId(userId) && isValidId(profileId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(profileId)
+          && isOwner(userId)
+          && isValidUserSubProfile(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(profileId)
+          && isOwner(userId)
+          && isValidUserSubProfile(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'photoURL', 'status', 'updatedAt']);
+        allow delete: if isAdmin() && isValidId(userId) && isValidId(profileId);
+      }
+
+      // Buyer Order History Subcollection (users/{userId}/orders/{orderId})
+      match /orders/{orderId} {
+        allow get: if isValidId(userId) && isValidId(orderId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(orderId)
+          && isOwner(userId)
+          && isValidUserOrder(incoming(), orderId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(orderId) && isOwner(userId);
+      }
+    }
+
+    // Sellers (Public storefront for approved sellers; owner & admin access; locked fee/approval transitions)
+    match /sellers/{sellerId} {
+      allow get: if isValidId(sellerId) && (
+        isOwner(sellerId) || isAdmin() || (resource != null && existing().status == 'approved')
+      );
+      allow list: if resource.data.status == 'approved' || isPrimaryAdmin();
+
+      allow create: if isVerified()
+        && isValidId(sellerId)
+        && isValidSeller(incoming())
+        && incoming().uid == sellerId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isOwner(sellerId)
+            && incoming().status == 'pending'
+            && incoming().sellerApplicationStatus == 'awaiting_payment'
+            && incoming().paymentStatus == 'unpaid'
+            && (!('subscriptionStatus' in incoming()) || incoming().subscriptionStatus == 'inactive')
+            && (!('renewalPaymentStatus' in incoming()) || incoming().renewalPaymentStatus == 'none')
+            && incoming().registrationFeeAmount == 2000
+            && !('subscriptionStartDate' in incoming())
+            && !('subscriptionExpiryDate' in incoming())
+            && !('lastRenewalDate' in incoming())
+            && !('verifiedByAdminUid' in incoming())
+            && !('verifiedAt' in incoming())
+            && !('paymentClaimSubmittedAt' in incoming())
+            && (!('isSample' in incoming()) || incoming().isSample == false)
+            && (!('isDemoContact' in incoming()) || incoming().isDemoContact == false)
+            && exists(/databases/$(database)/documents/users/$(sellerId))
+          )
+        );
+
+      allow update: if isVerified()
+        && isValidId(sellerId)
+        && isValidSeller(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'storeName', 'ownerFullName', 'email', 'phoneNumber',
+              'studentId', 'studentIdCardUrl', 'profilePhotoUrl', 'emailVerified',
+              'universityId', 'universityCode', 'universityName',
+              'businessDescription', 'whatsappNumber', 'location', 'logoUrl',
+              'status', 'sellerApplicationStatus', 'paymentStatus', 'paymentReference',
+              'subscriptionStatus', 'subscriptionStartDate', 'subscriptionExpiryDate',
+              'lastRenewalDate', 'renewalPaymentStatus', 'renewalClaimSubmittedAt',
+              'renewalRejectionReason', 'lastPaymentRecordId',
+              'registrationFeeAmount', 'verifiedByAdminUid', 'verifiedAt',
+              'approvalNotificationDismissed', 'rejectionReason',
+              'isSample', 'isDemoContact', 'updatedAt'
+            ])
+          ) || (
+            isOwner(sellerId)
+            && existing().status != 'suspended'
+            && (!('verifiedByAdminUid' in incoming()) || (('verifiedByAdminUid' in existing()) && incoming().verifiedByAdminUid == existing().verifiedByAdminUid))
+            && (!('verifiedAt' in incoming()) || (('verifiedAt' in existing()) && incoming().verifiedAt == existing().verifiedAt))
+            && (!('subscriptionStartDate' in incoming()) || (('subscriptionStartDate' in existing()) && incoming().subscriptionStartDate == existing().subscriptionStartDate))
+            && (!('subscriptionExpiryDate' in incoming()) || (('subscriptionExpiryDate' in existing()) && incoming().subscriptionExpiryDate == existing().subscriptionExpiryDate))
+            && (!('lastRenewalDate' in incoming()) || (('lastRenewalDate' in existing()) && incoming().lastRenewalDate == existing().lastRenewalDate))
+            && (
+              // Path A1: Updating store profile / WhatsApp / reapplying after rejection (blocked when approved & subscription expired)
+              (
+                (existing().status in ['pending', 'rejected'] || isApprovedActiveSeller(sellerId))
+                && (
+                  (
+                    incoming().status == existing().status
+                    && (!('sellerApplicationStatus' in existing()) || incoming().sellerApplicationStatus == existing().sellerApplicationStatus)
+                    && (!('paymentStatus' in existing()) || incoming().paymentStatus == existing().paymentStatus)
+                    && (!('subscriptionStatus' in existing()) || incoming().subscriptionStatus == existing().subscriptionStatus)
+                    && (!('renewalPaymentStatus' in existing()) || incoming().renewalPaymentStatus == existing().renewalPaymentStatus)
+                    && incoming().diff(existing()).affectedKeys().hasOnly([
+                      'storeName', 'ownerFullName', 'email', 'phoneNumber',
+                      'studentId', 'studentIdCardUrl', 'profilePhotoUrl', 'emailVerified',
+                      'universityId', 'universityCode', 'universityName',
+                      'businessDescription', 'whatsappNumber', 'location', 'logoUrl',
+                      'sellerApplicationStatus', 'paymentStatus', 'subscriptionStatus',
+                      'renewalPaymentStatus', 'registrationFeeAmount',
+                      'approvalNotificationDismissed', 'rejectionReason', 'updatedAt'
+                    ])
+                  ) || (
+                    existing().status in ['pending', 'rejected']
+                    && (!('sellerApplicationStatus' in existing()) || existing().sellerApplicationStatus in ['awaiting_payment', 'rejected'])
+                    && incoming().status == 'pending'
+                    && incoming().sellerApplicationStatus == 'awaiting_payment'
+                    && incoming().paymentStatus == 'unpaid'
+                    && (!('subscriptionStatus' in incoming()) || incoming().subscriptionStatus == 'inactive')
+                    && (!('renewalPaymentStatus' in incoming()) || incoming().renewalPaymentStatus == 'none')
+                    && incoming().diff(existing()).affectedKeys().hasOnly([
+                      'storeName', 'ownerFullName', 'email', 'phoneNumber',
+                      'studentId', 'studentIdCardUrl', 'profilePhotoUrl', 'emailVerified',
+                      'universityId', 'universityCode', 'universityName',
+                      'businessDescription', 'whatsappNumber', 'location', 'logoUrl',
+                      'status', 'sellerApplicationStatus', 'paymentStatus', 'subscriptionStatus',
+                      'renewalPaymentStatus', 'registrationFeeAmount',
+                      'approvalNotificationDismissed', 'rejectionReason', 'updatedAt'
+                    ])
+                  )
+                )
+              ) || (
+                // Path A2: Dismissing approval banner on approved seller account
+                existing().status == 'approved'
+                && incoming().status == existing().status
+                && incoming().diff(existing()).affectedKeys().hasOnly(['approvalNotificationDismissed', 'updatedAt'])
+              ) || (
+                // Path B: Atomic transition to pending_verification when submitting initial ₦2,000 claim
+                existing().status in ['pending', 'rejected']
+                && (!('sellerApplicationStatus' in existing()) || existing().sellerApplicationStatus in ['awaiting_payment', 'rejected'])
+                && (!('paymentStatus' in existing()) || existing().paymentStatus in ['unpaid', 'rejected'])
+                && incoming().status == 'pending'
+                && incoming().sellerApplicationStatus == 'pending_verification'
+                && incoming().paymentStatus == 'pending'
+                && (!('subscriptionStatus' in incoming()) || incoming().subscriptionStatus == 'pending')
+                && (!('renewalPaymentStatus' in incoming()) || incoming().renewalPaymentStatus == 'none')
+                && incoming().paymentClaimSubmittedAt == request.time
+                && existsAfter(/databases/$(database)/documents/sellerPaymentClaims/$(sellerId))
+                && getAfter(/databases/$(database)/documents/sellerPaymentClaims/$(sellerId)).data.paymentStatus == 'pending'
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'sellerApplicationStatus', 'paymentStatus', 'paymentReference',
+                  'subscriptionStatus', 'renewalPaymentStatus', 'lastPaymentRecordId',
+                  'registrationFeeAmount', 'paymentClaimSubmittedAt',
+                  'rejectionReason', 'updatedAt'
+                ])
+              ) || (
+                // Path C: Approved seller (active or expired) submitting a monthly renewal claim
+                existing().status == 'approved'
+                && incoming().status == existing().status
+                && (!('renewalPaymentStatus' in existing()) || existing().renewalPaymentStatus in ['none', 'verified', 'rejected'])
+                && incoming().renewalPaymentStatus == 'pending'
+                && incoming().renewalClaimSubmittedAt == request.time
+                && existsAfter(/databases/$(database)/documents/sellerPaymentClaims/$(sellerId))
+                && getAfter(/databases/$(database)/documents/sellerPaymentClaims/$(sellerId)).data.paymentStatus == 'pending'
+                && getAfter(/databases/$(database)/documents/sellerPaymentClaims/$(sellerId)).data.paymentType == 'renewal'
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'renewalPaymentStatus', 'renewalClaimSubmittedAt',
+                  'renewalRejectionReason', 'lastPaymentRecordId', 'updatedAt'
+                ])
+              ) || (
+                // Path D: Server-clock-verified transition from active -> expired once request.time >= subscriptionExpiryDate
+                existing().status == 'approved'
+                && incoming().status == existing().status
+                && 'subscriptionStatus' in existing()
+                && existing().subscriptionStatus == 'active'
+                && 'subscriptionExpiryDate' in existing()
+                && existing().subscriptionExpiryDate is timestamp
+                && request.time >= existing().subscriptionExpiryDate
+                && incoming().subscriptionStatus == 'expired'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['subscriptionStatus', 'updatedAt'])
+              )
+            )
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(sellerId);
+    }
+
+    // Seller Monthly Subscription ₦2,000 Payment Claims (PII Protected; duplicate-proof; admin-only verification)
+    match /sellerPaymentClaims/{sellerId} {
+      allow get: if isValidId(sellerId) && (isOwner(sellerId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerified()
+        && isValidId(sellerId)
+        && isOwner(sellerId)
+        && isValidSellerPaymentClaim(incoming())
+        && incoming().sellerUid == sellerId
+        && incoming().paymentStatus == 'pending'
+        && incoming().sellerApplicationStatus == 'pending_verification'
+        && !('verifiedByAdminUid' in incoming())
+        && !('verifiedAt' in incoming())
+        && !('approvedStartDate' in incoming())
+        && !('approvedExpiryDate' in incoming())
+        && incoming().submittedAt == request.time
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/sellers/$(sellerId));
+
+      allow update: if isVerified()
+        && isValidId(sellerId)
+        && isValidSellerPaymentClaim(incoming())
+        && incoming().sellerUid == existing().sellerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && existing().paymentStatus == 'pending'
+            && incoming().submittedAt == existing().submittedAt
+            && incoming().verifiedByAdminUid == request.auth.uid
+            && incoming().verifiedAt == request.time
+            && (
+              (incoming().paymentStatus == 'verified' && incoming().sellerApplicationStatus == 'approved') ||
+              (incoming().paymentStatus == 'rejected' && incoming().sellerApplicationStatus == 'rejected')
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'paymentStatus', 'sellerApplicationStatus',
+              'approvedStartDate', 'approvedExpiryDate',
+              'verifiedByAdminUid', 'verifiedAt', 'rejectionReason', 'updatedAt'
+            ])
+          ) || (
+            isOwner(sellerId)
+            && existing().paymentStatus in ['rejected', 'verified']
+            && (
+              existing().paymentStatus == 'rejected' ||
+              (
+                incoming().paymentType == 'renewal'
+                && exists(/databases/$(database)/documents/sellers/$(sellerId))
+                && get(/databases/$(database)/documents/sellers/$(sellerId)).data.status == 'approved'
+              )
+            )
+            && incoming().paymentStatus == 'pending'
+            && incoming().sellerApplicationStatus == 'pending_verification'
+            && incoming().submittedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'email', 'phoneNumber', 'studentId', 'studentIdCardUrl', 'profilePhotoUrl',
+              'universityId', 'universityCode', 'universityName',
+              'storeName', 'businessDescription', 'whatsappNumber', 'location',
+              'amount', 'currency', 'paymentType', 'paymentRecordId', 'paymentReference', 'previousExpiryDate',
+              'paymentStatus', 'sellerApplicationStatus',
+              'rejectionReason', 'submittedAt', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // Monthly Subscription Payment History Ledger (Appended on claim submit; Admin-only verify/reject)
+    match /subscriptionPayments/{paymentId} {
+      allow get: if isValidId(paymentId) && (isAdmin() || (isSignedIn() && resource != null && existing().sellerUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.sellerUid == request.auth.uid);
+
+      allow create: if isVerified()
+        && isValidId(paymentId)
+        && isValidSubscriptionPayment(incoming(), paymentId)
+        && isOwner(incoming().sellerUid)
+        && incoming().paymentStatus == 'pending'
+        && !('verifiedByAdminUid' in incoming())
+        && !('verifiedAt' in incoming())
+        && !('approvedStartDate' in incoming())
+        && !('approvedExpiryDate' in incoming())
+        && incoming().submittedAt == request.time
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/sellers/$(incoming().sellerUid));
+
+      allow update: if isAdmin()
+        && isValidId(paymentId)
+        && isValidSubscriptionPayment(incoming(), paymentId)
+        && existing().paymentStatus == 'pending'
+        && incoming().sellerUid == existing().sellerUid
+        && incoming().paymentType == existing().paymentType
+        && incoming().amount == existing().amount
+        && incoming().submittedAt == existing().submittedAt
+        && incoming().createdAt == existing().createdAt
+        && incoming().paymentStatus in ['verified', 'rejected']
+        && incoming().verifiedByAdminUid == request.auth.uid
+        && incoming().verifiedAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'paymentStatus', 'approvedStartDate', 'approvedExpiryDate',
+          'verifiedByAdminUid', 'verifiedAt', 'rejectionReason', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // Products (Public read for live listings; Schema-validated store owner / admin management)
+    match /products/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if true;
+
+      allow create: if isValidId(productId)
+        && isValidProduct(incoming())
+        && incoming().id == productId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isValidCategoryRef(incoming().categoryId)
+        && (
+          incoming().sellerId == 'admin' ||
+          isAdmin() || (
+            isVerified()
+            && incoming().sellerId == request.auth.uid
+            && isApprovedActiveSeller(request.auth.uid)
+            && incoming().status == 'approved'
+            && incoming().featured == false
+            && incoming().popularityScore == 0
+            && (!('isSample' in incoming()) || incoming().isSample == false)
+          )
+        );
+
+      allow update: if isValidId(productId)
+        && isValidProduct(incoming())
+        && incoming().id == existing().id
+        && incoming().sellerId == existing().sellerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isValidCategoryRef(incoming().categoryId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'description', 'price', 'originalPrice', 'currency', 'categoryId', 'categoryName',
+          'condition', 'images', 'stock', 'availability', 'status', 'rejectionReason',
+          'featured', 'popularityScore', 'sellerName', 'storeName', 'sellerWhatsapp', 'isSample', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(productId) && (
+        existing().sellerId == 'admin' ||
+        isAdmin() ||
+        (isVerified() && existing().sellerId == request.auth.uid && isApprovedActiveSeller(request.auth.uid))
+      );
+    }
+
+    // Categories (Public read; Schema-validated management)
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+      allow create: if isValidId(categoryId)
+        && isValidCategory(incoming())
+        && incoming().id == categoryId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(categoryId)
+        && isValidCategory(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'slug', 'iconName', 'imageUrl', 'description', 'sortOrder', 'isActive', 'updatedAt'
+        ]);
+      allow delete: if isValidId(categoryId);
+    }
+
+    // Platform Settings / Banners / Store Config / Admin Config / Splash Screens / Legal Policies
+    match /platformSettings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if true;
+      allow create: if isValidId(settingId)
+        && incoming().id == settingId
+        && incoming().updatedAt == request.time
+        && (
+          (settingId == 'adminConfig' && isValidAdminConfig(incoming())) ||
+          (settingId == 'storeConfig' && isValidStoreConfig(incoming())) ||
+          (settingId == 'splashScreens' && isValidSplashScreensConfig(incoming())) ||
+          (settingId == 'legalPolicies' && isValidLegalPolicies(incoming())) ||
+          (settingId != 'adminConfig' && settingId != 'storeConfig' && settingId != 'splashScreens' && settingId != 'legalPolicies' && isValidPlatformSettings(incoming()))
+        );
+      allow update: if isValidId(settingId)
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && (
+          (
+            settingId == 'adminConfig'
+            && isValidAdminConfig(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['password', 'updatedAt'])
+          ) || (
+            settingId == 'storeConfig'
+            && isValidStoreConfig(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['whatsappNumber', 'updatedAt'])
+          ) || (
+            settingId == 'splashScreens'
+            && isValidSplashScreensConfig(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['screens', 'updatedAt'])
+          ) || (
+            settingId == 'legalPolicies'
+            && isValidLegalPolicies(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['privacyPolicy', 'termsOfService', 'registrationFeeOverride', 'updatedAt'])
+          ) || (
+            settingId != 'adminConfig'
+            && settingId != 'storeConfig'
+            && settingId != 'splashScreens'
+            && settingId != 'legalPolicies'
+            && isValidPlatformSettings(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'heroTitle', 'heroSubtitle', 'heroCtaLabel', 'heroImageUrl',
+              'promoBannerText', 'promoBannerActive', 'banners', 'sellerRegistrationFee',
+              'bankName', 'accountName', 'accountNumber', 'paymentInstructions',
+              'companyWhatsappNumber', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+
+    // Audit Logs (Admin append-only)
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isPrimaryAdmin();
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().id == logId
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Admins Registry
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isAdmin();
+      allow list: if isPrimaryAdmin();
+      allow create: if isPrimaryAdmin()
+        && isValidId(adminId)
+        && isValidAdminMember(incoming(), adminId)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isPrimaryAdmin() && isValidId(adminId);
+    }
+  }
+}

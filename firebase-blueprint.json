@@ -1,0 +1,931 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Private user account record with role and profile details.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth user ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "User display name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "User email address (PII)."
+        },
+        "photoURL": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000,
+          "description": "Profile picture URL."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["buyer", "seller", "admin"],
+          "description": "Authorization role."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["uid", "displayName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "Favorite": {
+      "title": "Favorite",
+      "description": "Buyer saved favorite product reference.",
+      "type": "object",
+      "properties": {
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["productId", "createdAt"]
+    },
+    "Seller": {
+      "title": "Seller",
+      "description": "Public storefront and WhatsApp business profile for a registered or showcase seller.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "storeName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "ownerFullName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 254
+        },
+        "phoneNumber": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 24
+        },
+        "universityId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "universityCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20
+        },
+        "universityName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 140
+        },
+        "businessDescription": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 800
+        },
+        "whatsappNumber": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 20,
+          "pattern": "^[0-9]{7,15}$"
+        },
+        "location": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "logoUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "studentId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "studentIdCardUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "profilePhotoUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "emailVerified": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected", "suspended"]
+        },
+        "sellerApplicationStatus": {
+          "type": "string",
+          "enum": ["awaiting_payment", "pending_verification", "approved", "rejected"]
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["unpaid", "pending", "verified", "rejected"]
+        },
+        "paymentReference": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "subscriptionStatus": {
+          "type": "string",
+          "enum": ["inactive", "pending", "active", "expired", "suspended"]
+        },
+        "subscriptionStartDate": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "subscriptionExpiryDate": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastRenewalDate": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "renewalPaymentStatus": {
+          "type": "string",
+          "enum": ["none", "pending", "verified", "rejected"]
+        },
+        "renewalClaimSubmittedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "renewalRejectionReason": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "lastPaymentRecordId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "registrationFeeAmount": {
+          "type": "number"
+        },
+        "paymentClaimSubmittedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "verifiedByAdminUid": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "verifiedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "approvalNotificationDismissed": {
+          "type": "boolean"
+        },
+        "rejectionReason": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "isSample": {
+          "type": "boolean"
+        },
+        "isDemoContact": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "storeName", "whatsappNumber", "location", "status", "createdAt", "updatedAt"]
+    },
+    "SellerPaymentClaim": {
+      "title": "SellerPaymentClaim",
+      "description": "Monthly ₦2,000 seller subscription (initial or renewal) payment claim submitted for manual administrator bank verification.",
+      "type": "object",
+      "properties": {
+        "sellerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "phoneNumber": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "studentId": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "studentIdCardUrl": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "profilePhotoUrl": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "universityId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "universityCode": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "universityName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "storeName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "businessDescription": { "type": "string", "minLength": 0, "maxLength": 800 },
+        "whatsappNumber": { "type": "string", "minLength": 7, "maxLength": 20, "pattern": "^[0-9]{7,15}$" },
+        "location": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["NGN"] },
+        "paymentType": { "type": "string", "enum": ["initial", "renewal"] },
+        "paymentRecordId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "paymentReference": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "paymentStatus": { "type": "string", "enum": ["pending", "verified", "rejected"] },
+        "sellerApplicationStatus": { "type": "string", "enum": ["pending_verification", "approved", "rejected"] },
+        "previousExpiryDate": { "type": "string", "format": "date-time" },
+        "approvedStartDate": { "type": "string", "format": "date-time" },
+        "approvedExpiryDate": { "type": "string", "format": "date-time" },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "verifiedByAdminUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "verifiedAt": { "type": "string", "format": "date-time" },
+        "rejectionReason": { "type": "string", "minLength": 0, "maxLength": 500 }
+      },
+      "required": [
+        "sellerUid", "fullName", "email", "phoneNumber",
+        "universityId", "universityCode", "universityName",
+        "storeName", "whatsappNumber", "location",
+        "amount", "currency", "paymentStatus", "sellerApplicationStatus",
+        "submittedAt", "createdAt", "updatedAt"
+      ]
+    },
+    "SubscriptionPayment": {
+      "title": "SubscriptionPayment",
+      "description": "Immutable payment ledger entry tracking every initial and monthly renewal ₦2,000 subscription payment.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "storeName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "phoneNumber": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "studentId": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "studentIdCardUrl": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "profilePhotoUrl": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "whatsappNumber": { "type": "string", "minLength": 7, "maxLength": 20, "pattern": "^[0-9]{7,15}$" },
+        "universityId": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "universityCode": { "type": "string", "minLength": 0, "maxLength": 20 },
+        "universityName": { "type": "string", "minLength": 0, "maxLength": 140 },
+        "paymentType": { "type": "string", "enum": ["initial", "renewal"] },
+        "paymentReference": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["NGN"] },
+        "paymentStatus": { "type": "string", "enum": ["pending", "verified", "rejected"] },
+        "previousExpiryDate": { "type": "string", "format": "date-time" },
+        "approvedStartDate": { "type": "string", "format": "date-time" },
+        "approvedExpiryDate": { "type": "string", "format": "date-time" },
+        "verifiedByAdminUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "verifiedAt": { "type": "string", "format": "date-time" },
+        "rejectionReason": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "sellerUid", "storeName", "fullName", "email", "phoneNumber",
+        "whatsappNumber", "paymentType", "amount", "currency", "paymentStatus",
+        "submittedAt", "createdAt", "updatedAt"
+      ]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Marketplace product listing linked to a seller.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sellerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sellerName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "storeName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "sellerWhatsapp": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 20,
+          "pattern": "^[0-9]{7,15}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "description": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 4000
+        },
+        "price": {
+          "type": "number"
+        },
+        "originalPrice": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["NGN", "USD", "GBP", "EUR"]
+        },
+        "categoryId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "categoryName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "condition": {
+          "type": "string",
+          "enum": ["Brand New", "Fairly Used", "Used", "Refurbished"]
+        },
+        "images": {
+          "type": "array"
+        },
+        "stock": {
+          "type": "number"
+        },
+        "availability": {
+          "type": "string",
+          "enum": ["in_stock", "limited", "out_of_stock"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected", "live"]
+        },
+        "rejectionReason": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "featured": {
+          "type": "boolean"
+        },
+        "popularityScore": {
+          "type": "number"
+        },
+        "isSample": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "sellerId",
+        "storeName",
+        "sellerWhatsapp",
+        "name",
+        "description",
+        "price",
+        "currency",
+        "categoryId",
+        "categoryName",
+        "images",
+        "stock",
+        "availability",
+        "status",
+        "featured",
+        "popularityScore",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Marketplace product category.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "iconName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "sortOrder": {
+          "type": "number"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "slug", "iconName", "sortOrder", "isActive", "createdAt", "updatedAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Homepage banners and marketplace display settings managed by admin.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "heroTitle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "heroSubtitle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 300
+        },
+        "heroCtaLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "heroImageUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "promoBannerText": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 180
+        },
+        "promoBannerActive": {
+          "type": "boolean"
+        },
+        "banners": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" },
+              "subtitle": { "type": "string" },
+              "ctaLabel": { "type": "string" },
+              "imageUrl": { "type": "string" },
+              "isActive": { "type": "boolean" },
+              "createdAt": { "type": "string" }
+            }
+          }
+        },
+        "sellerRegistrationFee": {
+          "type": "number"
+        },
+        "bankName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "accountName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "accountNumber": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "paymentInstructions": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "companyWhatsappNumber": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "heroTitle", "heroSubtitle", "heroCtaLabel", "promoBannerActive", "updatedAt"]
+    },
+    "AdminConfig": {
+      "title": "AdminConfig",
+      "description": "Dynamic admin password configuration stored at platformSettings/adminConfig.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["adminConfig"]
+        },
+        "password": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "password", "updatedAt"]
+    },
+    "StoreConfig": {
+      "title": "StoreConfig",
+      "description": "Global store WhatsApp contact configuration stored at platformSettings/storeConfig.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["storeConfig"]
+        },
+        "whatsappNumber": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 15,
+          "pattern": "^[0-9]{7,15}$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "whatsappNumber", "updatedAt"]
+    },
+    "SplashScreensConfig": {
+      "title": "SplashScreensConfig",
+      "description": "3-screen dynamic splash sequence configuration stored at platformSettings/splashScreens.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["splashScreens"]
+        },
+        "screens": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "text": { "type": "string" },
+              "imageUrl": { "type": "string" }
+            }
+          }
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "screens", "updatedAt"]
+    },
+    "LegalPolicies": {
+      "title": "LegalPolicies",
+      "description": "Store privacy policy and terms of service configuration stored at platformSettings/legalPolicies.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["legalPolicies"]
+        },
+        "privacyPolicy": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "termsOfService": {
+          "type": "string",
+          "maxLength": 15000
+        },
+        "registrationFeeOverride": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "privacyPolicy", "termsOfService", "updatedAt"]
+    },
+    "UserSubProfile": {
+      "title": "UserSubProfile",
+      "description": "Buyer profile stored under users/{userId}/profile/{profileId} with username, email, and status.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 0,
+          "maxLength": 254
+        },
+        "photoURL": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Active Buyer", "Verified"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "username", "email", "status", "createdAt", "updatedAt"]
+    },
+    "UserOrder": {
+      "title": "UserOrder",
+      "description": "WhatsApp product order click record saved under users/{userId}/orders/{orderId}.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "productName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "price": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "numericPrice": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["NGN", "USD", "GBP", "EUR"]
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300000
+        },
+        "whatsappNumber": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 24
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAtMs": {
+          "type": "number"
+        }
+      },
+      "required": ["id", "productId", "productName", "price", "createdAt", "createdAtMs"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable record of administrative moderation and configuration actions.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "adminId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "adminEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "action": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "targetType": {
+          "type": "string",
+          "enum": ["seller", "product", "category", "banner", "user", "system", "payment", "settings"]
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "details": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "adminId", "adminEmail", "action", "targetType", "targetId", "details", "createdAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Authorized platform administrator UID record.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user account and role document."
+    },
+    "/users/{userId}/favorites/{productId}": {
+      "schema": { "$ref": "#/entities/Favorite" },
+      "description": "Buyer favorite product entries."
+    },
+    "/users/{userId}/profile/{profileId}": {
+      "schema": { "$ref": "#/entities/UserSubProfile" },
+      "description": "Buyer profile subcollection storing username, email, avatar, and status."
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/UserOrder" },
+      "description": "Buyer WhatsApp order history records."
+    },
+    "/sellers/{sellerId}": {
+      "schema": { "$ref": "#/entities/Seller" },
+      "description": "Public seller store profile and WhatsApp contact."
+    },
+    "/sellerPaymentClaims/{sellerId}": {
+      "schema": { "$ref": "#/entities/SellerPaymentClaim" },
+      "description": "Private ₦2,000 monthly seller subscription payment claims awaiting manual admin bank verification."
+    },
+    "/subscriptionPayments/{paymentId}": {
+      "schema": { "$ref": "#/entities/SubscriptionPayment" },
+      "description": "Monthly subscription payment history ledger tracking initial activations and renewals."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Marketplace products linked to sellers."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Product categories managed by administrator."
+    },
+    "/platformSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Homepage banners and marketplace settings."
+    },
+    "/platformSettings/adminConfig": {
+      "schema": { "$ref": "#/entities/AdminConfig" },
+      "description": "Dynamic admin password configuration document."
+    },
+    "/platformSettings/storeConfig": {
+      "schema": { "$ref": "#/entities/StoreConfig" },
+      "description": "Global store owner WhatsApp contact configuration document."
+    },
+    "/platformSettings/splashScreens": {
+      "schema": { "$ref": "#/entities/SplashScreensConfig" },
+      "description": "Dynamic 3-screen onboarding splash text and background image configuration."
+    },
+    "/platformSettings/legalPolicies": {
+      "schema": { "$ref": "#/entities/LegalPolicies" },
+      "description": "Store privacy policy and terms of service configuration."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable administrative audit logs."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Authorized administrator registry."
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "challenges": {},
+  "sendHistory": {},
+  "verifiedEmails": {
+    "seller_uid_1::seller1@fuotuoke.edu.ng": {
+      "uid": "seller_uid_1",
+      "email": "seller1@fuotuoke.edu.ng",
+      "verifiedAtMs": 1794598096913,
+      "expiresAtMs": 1794601696913,
+      "proofNonce": "74390afb51d87ba81e329491"
+    }
+  },
+  "usedReferences": {}
+}

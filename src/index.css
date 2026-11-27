@@ -1,0 +1,91 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Playfair Display", Georgia, Cambria, serif;
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-brand-canvas: #ffffff;
+  --color-brand-surface: #f8fafc;
+  --color-brand-tint: #eff6ff;
+  --color-brand-border: #dbeafe;
+  --color-brand-royal: #2563eb;
+  --color-brand-navy: #1e3a8a;
+  --color-brand-ink: #0f172a;
+
+  --color-campus-950: #0f172a;
+  --color-campus-900: #1e3a8a;
+  --color-campus-800: #1d4ed8;
+  --color-campus-700: #2563eb;
+  --color-campus-600: #3b82f6;
+  --color-campus-500: #60a5fa;
+  --color-campus-50: #eff6ff;
+  --color-whatsapp-600: #2563eb;
+  --color-whatsapp-700: #1e3a8a;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: #0f172a;
+    background-color: #f8fafc;
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hide scrollbars cleanly for horizontal rails on mobile */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes campusSplashBar {
+  0% {
+    transform: translateX(-100%);
+  }
+  50% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.animate-campus-splash {
+  animation: campusSplashBar 1.3s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes toastSlideIn {
+  0% {
+    opacity: 0;
+    transform: translateY(-16px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-toast-in {
+  animation: toastSlideIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
