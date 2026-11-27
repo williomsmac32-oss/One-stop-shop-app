@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { User as FirebaseUser } from 'firebase/auth';
+import { sendPasswordResetEmail, type User as FirebaseUser } from 'firebase/auth';
+import { auth } from '../lib/firebase';
 import {
   ArrowRight,
   Camera,
@@ -111,9 +112,10 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loadingAction, setLoadingAction] = useState<
-    'signin' | 'create' | 'signout' | 'avatar' | 'install' | null
+    'signin' | 'create' | 'reset' | 'signout' | 'avatar' | 'install' | null
   >(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [resetSuccess, setResetSuccess] = useState<string | null>(null);
   const [showInstallModal, setShowInstallModal] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -260,10 +262,54 @@ export const AccountView: React.FC<AccountViewProps> = ({
     return true;
   };
 
+  const handleForgotPassword = async () => {
+    if (isBusy) return;
+    setAuthError(null);
+    setResetSuccess(null);
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      const msg = 'Please enter your email address first.';
+      setAuthError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    setLoadingAction('reset');
+    try {
+      await sendPasswordResetEmail(auth, trimmedEmail);
+      const successMsg =
+        'Password reset link sent to your email! Please check your inbox.';
+      setResetSuccess(successMsg);
+      showToast(successMsg, 'success');
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      let errorMsg =
+        err instanceof Error
+          ? err.message
+          : 'Unable to send password reset email. Please try again.';
+      if (code === 'auth/user-not-found') {
+        errorMsg = 'No account found with that email address.';
+      } else if (code === 'auth/invalid-email') {
+        errorMsg = 'Please enter a valid email address.';
+      } else if (code === 'auth/too-many-requests') {
+        errorMsg = 'Too many requests. Please wait a moment and try again.';
+      }
+      setAuthError(errorMsg);
+      showToast(errorMsg, 'error');
+    } finally {
+      setLoadingAction(null);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isBusy) return;
     setAuthError(null);
+    setResetSuccess(null);
     if (!validateInputs(authMode)) return;
 
     if (authMode === 'signin') {
@@ -574,6 +620,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
             onClick={() => {
               setAuthMode('signin');
               setAuthError(null);
+              setResetSuccess(null);
             }}
             className={`min-h-[42px] px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
               authMode === 'signin'
@@ -590,6 +637,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
             onClick={() => {
               setAuthMode('signup');
               setAuthError(null);
+              setResetSuccess(null);
             }}
             className={`min-h-[42px] px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
               authMode === 'signup'
@@ -648,6 +696,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 onChange={(e) => {
                   setEmail(e.target.value);
                   if (authError) setAuthError(null);
+                  if (resetSuccess) setResetSuccess(null);
                 }}
                 disabled={isBusy}
                 autoComplete="email"
@@ -674,6 +723,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 onChange={(e) => {
                   setPassword(e.target.value);
                   if (authError) setAuthError(null);
+                  if (resetSuccess) setResetSuccess(null);
                 }}
                 disabled={isBusy}
                 autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
@@ -683,7 +733,33 @@ export const AccountView: React.FC<AccountViewProps> = ({
                 className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE] disabled:bg-slate-50"
               />
             </div>
+            {authMode === 'signin' && (
+              <div className="flex justify-end mt-1.5">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={handleForgotPassword}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2563EB] hover:text-[#1E3A8A] disabled:opacity-60 transition-colors cursor-pointer"
+                >
+                  {loadingAction === 'reset' && (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  )}
+                  <span>
+                    {loadingAction === 'reset' ? 'Sending...' : 'Forgot Password?'}
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
+
+          {resetSuccess && (
+            <div
+              role="status"
+              className="p-3.5 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-xs text-[#1E3A8A] leading-relaxed"
+            >
+              {resetSuccess}
+            </div>
+          )}
 
           {authError && (
             <div
