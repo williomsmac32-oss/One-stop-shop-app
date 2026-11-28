@@ -21,7 +21,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import {
+import {import { uploadProductImage } from '../services/storage';
   createGistSubmission,
   deleteCampusGistPost,
   deleteNewsCategory,
@@ -34,7 +34,7 @@ import {
   updateGistSubmission,
   updateLegalPoliciesConfig,
   upsertNewsCategory,
-} from '../services/campusMetadataService';
+} from '../services/campusMetadataServices';
 import {
   DEFAULT_SPLASH_SCREENS,
   DEFAULT_STORE_WHATSAPP_NUMBER,
@@ -55,7 +55,7 @@ import {
   subscribeStoreWhatsAppNumber,
 } from '../services/marketplaceService';
 import { syncTrustedServerTime } from '../services/serverTimeService';
-import { uploadProductImageDirect } from '../services/storage';
+import {
 import {
   DEFAULT_CATEGORIES,
   type CampusGistPost,
