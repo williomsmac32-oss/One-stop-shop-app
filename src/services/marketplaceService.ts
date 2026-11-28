@@ -1842,7 +1842,7 @@ export function subscribeCategories(
   let active = true;
   let hasReceivedRemoteDocs = false;
 
-  const q = query(collection(db, 'categories'), orderBy('sortOrder', 'asc'));
+  const q = collection(db, 'categories');
   const unsubSnap = onSnapshot(
     q,
     (snap) => {
@@ -1900,13 +1900,16 @@ function sanitizeStoreBanners(raw: unknown): StoreBanner[] {
     .map((item) => ({
       id: String(item.id || createSafeId('banner')),
       title: String(item.title || 'Featured Store Banner'),
-      subtitle: typeof item.subtitle === 'string' ? item.subtitle : undefined,
-      ctaLabel: typeof item.ctaLabel === 'string' ? item.ctaLabel : 'Shop Now',
+      subtitle: typeof item.subtitle === 'string' ? item.subtitle : '',
+      ctaLabel:
+        typeof item.ctaLabel === 'string' && item.ctaLabel.trim()
+          ? item.ctaLabel.trim()
+          : 'Shop Now',
       imageUrl: typeof item.imageUrl === 'string' ? item.imageUrl : '',
       isActive: item.isActive !== false,
       createdAt: Number.isFinite(Number(item.createdAt))
         ? Number(item.createdAt)
-        : undefined,
+        : Date.now(),
     }))
     .filter((b) => !containsLegacySchoolCopy(b.title));
 }
@@ -3205,6 +3208,11 @@ export async function adminModerateProduct(
 
       await setDoc(productRef, docPayload);
     }
+    updateAdminOverlay((current) => {
+      delete current.productPatches[productId];
+      delete current.createdProducts[productId];
+      return current;
+    });
     await writeAuditLog(auditAction, 'product', productId, `${auditDetails} (${productName})`);
   } catch (error) {
     if (!isFirestorePermissionOrAuthError(error)) {
@@ -3332,6 +3340,11 @@ export async function adminCreateDirectProduct(
 
   try {
     await setDoc(doc(db, 'products', productId), firestorePayload);
+    updateAdminOverlay((current) => {
+      delete current.createdProducts[productId];
+      delete current.productPatches[productId];
+      return current;
+    });
     await writeAuditLog(
       'admin_direct_product_created',
       'product',
@@ -3604,14 +3617,17 @@ export async function adminUpdatePlatformSettings(
       });
       const payload = {
         id: 'homepage',
-        heroTitle: resolved.heroTitle,
-        heroSubtitle: resolved.heroSubtitle,
-        heroCtaLabel: resolved.heroCtaLabel,
+        heroTitle: resolved.heroTitle || DEFAULT_PLATFORM_SETTINGS.heroTitle,
+        heroSubtitle: resolved.heroSubtitle || DEFAULT_PLATFORM_SETTINGS.heroSubtitle,
+        heroCtaLabel: resolved.heroCtaLabel || DEFAULT_PLATFORM_SETTINGS.heroCtaLabel,
         heroImageUrl: resolved.heroImageUrl || '',
         promoBannerText: resolved.promoBannerText || '',
-        promoBannerActive: resolved.promoBannerActive,
-        banners: resolved.banners || [],
-        sellerRegistrationFee: resolved.sellerRegistrationFee || SELLER_MONTHLY_SUBSCRIPTION_FEE_NGN,
+        promoBannerActive: Boolean(resolved.promoBannerActive),
+        banners: sanitizeStoreBanners(resolved.banners),
+        sellerRegistrationFee:
+          Number.isFinite(Number(resolved.sellerRegistrationFee))
+            ? Number(resolved.sellerRegistrationFee)
+            : SELLER_MONTHLY_SUBSCRIPTION_FEE_NGN,
         bankName: resolved.bankName || '',
         accountName: resolved.accountName || '',
         accountNumber: resolved.accountNumber || '',
@@ -3626,9 +3642,7 @@ export async function adminUpdatePlatformSettings(
       }
       await writeAuditLog('banner_updated', 'banner', 'homepage', 'Updated store banner and platform settings.');
     } catch (error) {
-      if (!isFirestorePermissionOrAuthError(error)) {
-        throw new Error(formatReadableServiceError(error, 'Unable to update store settings in Firestore.'));
-      }
+      throw new Error(formatReadableServiceError(error, 'Unable to update store settings in Firestore.'));
     }
   }
 }
@@ -3639,26 +3653,29 @@ export async function adminAddCustomBanner(
     title: string;
     subtitle?: string;
     imageUrl?: string;
+    ctaLabel?: string;
+    link?: string;
   }
 ): Promise<StoreBanner> {
-  const cleanTitle = trimTo(input.title, 120);
+  const cleanTitle = trimTo(input.title || '', 120);
   if (cleanTitle.length < 2) {
     throw new Error('Enter a banner title (at least 2 characters).');
   }
-  const cleanImageUrl = (input.imageUrl || '').trim();
+  const cleanSubtitle = trimTo(input.subtitle || '', 260) || '';
+  const cleanImageUrl = (input.imageUrl || '').trim() || '';
+  const cleanCtaLabel = trimTo(input.ctaLabel || '', 40) || 'Shop Now';
+
   const nextBanner: StoreBanner = {
     id: createSafeId('banner'),
     title: cleanTitle,
-    subtitle: trimTo(input.subtitle || '', 260) || undefined,
-    ctaLabel: 'Shop Now',
-    imageUrl: cleanImageUrl || undefined,
+    subtitle: cleanSubtitle,
+    ctaLabel: cleanCtaLabel,
+    imageUrl: cleanImageUrl,
     isActive: true,
     createdAt: Date.now(),
   };
 
-  const existingBanners = Array.isArray(currentSettings.banners)
-    ? currentSettings.banners
-    : [];
+  const existingBanners = sanitizeStoreBanners(currentSettings.banners);
 
   await adminUpdatePlatformSettings({
     banners: [nextBanner, ...existingBanners],
@@ -3674,24 +3691,28 @@ export async function adminUpdateCustomBanner(
     title: string;
     subtitle?: string;
     imageUrl?: string;
+    ctaLabel?: string;
     isActive?: boolean;
   }
 ): Promise<void> {
-  const cleanTitle = trimTo(updates.title, 120);
+  const cleanTitle = trimTo(updates.title || '', 120);
   if (cleanTitle.length < 2) {
     throw new Error('Enter a banner title (at least 2 characters).');
   }
-  const existingBanners = Array.isArray(currentSettings.banners)
-    ? currentSettings.banners
-    : [];
+  const existingBanners = sanitizeStoreBanners(currentSettings.banners);
   const nextBanners = existingBanners.map((b) =>
     b.id === bannerId
       ? {
-          ...b,
+          id: b.id,
           title: cleanTitle,
-          subtitle: trimTo(updates.subtitle || '', 260) || undefined,
-          imageUrl: (updates.imageUrl || '').trim() || undefined,
-          isActive: updates.isActive !== undefined ? updates.isActive : b.isActive,
+          subtitle: trimTo(updates.subtitle || '', 260) || '',
+          ctaLabel: trimTo(updates.ctaLabel || b.ctaLabel || '', 40) || 'Shop Now',
+          imageUrl:
+            updates.imageUrl !== undefined
+              ? updates.imageUrl.trim()
+              : (b.imageUrl || ''),
+          isActive: updates.isActive !== undefined ? Boolean(updates.isActive) : b.isActive !== false,
+          createdAt: Number.isFinite(Number(b.createdAt)) ? Number(b.createdAt) : Date.now(),
         }
       : b
   );

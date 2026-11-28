@@ -20,12 +20,14 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DEFAULT_STORE_WHATSAPP_NUMBER,
   createAccountWithEmail,
   signInWithEmail,
   signOutEmailAccount,
   updateUserAccountAvatar,
 } from '../services/marketplaceService';
 import type { UserBuyerProfile, UserOrderRecord } from '../types/marketplace';
+import { normalizeWhatsAppNumber } from '../utils/formatters';
 import { ProductImage } from './CampusMarketLogo';
 import { useToast } from './Toast';
 
@@ -35,6 +37,7 @@ interface AccountViewProps {
   buyerProfile?: UserBuyerProfile | null;
   orders?: UserOrderRecord[];
   favoritesCount: number;
+  storeWhatsappNumber?: string;
   isInstalled?: boolean;
   canInstallApp?: boolean;
   onInstallApp?: () => Promise<void> | void;
@@ -99,6 +102,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
   buyerProfile,
   orders = [],
   favoritesCount,
+  storeWhatsappNumber = DEFAULT_STORE_WHATSAPP_NUMBER,
   isInstalled = false,
   canInstallApp = false,
   onInstallApp,
@@ -121,6 +125,11 @@ export const AccountView: React.FC<AccountViewProps> = ({
 
   const safeFavoritesCount = Number.isFinite(favoritesCount) ? favoritesCount : 0;
   const safeOrders = Array.isArray(orders) ? orders : [];
+  const normalizedSupportWhatsapp = normalizeWhatsAppNumber(storeWhatsappNumber || '');
+  const activeSupportWhatsapp = /^[0-9]{7,15}$/.test(normalizedSupportWhatsapp)
+    ? normalizedSupportWhatsapp
+    : DEFAULT_STORE_WHATSAPP_NUMBER;
+  const storeSupportWhatsappUrl = `https://wa.me/${activeSupportWhatsapp}`;
   const isBusy = loadingAction !== null;
   const isStandaloneMode =
     typeof window !== 'undefined' &&
@@ -806,10 +815,15 @@ export const AccountView: React.FC<AccountViewProps> = ({
             </button>
           )}
 
-          <div className="flex items-center justify-center gap-2 text-xs text-slate-500">
+          <a
+            href={storeSupportWhatsappUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center gap-2 text-xs font-medium text-slate-600 hover:text-[#2563EB] transition-colors"
+          >
             <MessageCircle className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />
-            <span>Instant WhatsApp ordering available anytime</span>
-          </div>
+            <span>Need help? Chat with ONE STOP SHOP on WhatsApp</span>
+          </a>
         </div>
       </div>
 

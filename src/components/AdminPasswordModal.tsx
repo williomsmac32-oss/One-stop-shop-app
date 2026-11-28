@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Loader2, Lock } from 'lucide-react';
+import { Loader2, Lock, X } from 'lucide-react';
 import {
   DEFAULT_ADMIN_PASSWORD,
   fetchAdminPassword,
@@ -8,14 +8,16 @@ import { CampusMarketLogo } from './CampusMarketLogo';
 
 export const ADMIN_PASSWORD =
   import.meta.env.VITE_ADMIN_PASSWORD || DEFAULT_ADMIN_PASSWORD;
-export const ADMIN_SESSION_STORAGE_KEY = 'campus_market_admin_authed';
+export const ADMIN_SESSION_STORAGE_KEY = 'admin_auth';
 
 interface AdminPasswordModalProps {
   onUnlock: () => void;
+  onCancel?: () => void;
 }
 
 export const AdminPasswordModal: React.FC<AdminPasswordModalProps> = ({
   onUnlock,
+  onCancel,
 }) => {
   const [password, setPassword] = useState('');
   const [expectedPassword, setExpectedPassword] = useState<string>(ADMIN_PASSWORD);
@@ -38,6 +40,17 @@ export const AdminPasswordModal: React.FC<AdminPasswordModalProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    if (!onCancel) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !checking) {
+        onCancel();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [onCancel, checking]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (checking) return;
@@ -55,7 +68,7 @@ export const AdminPasswordModal: React.FC<AdminPasswordModalProps> = ({
 
       if (password === (currentAdminPassword || ADMIN_PASSWORD)) {
         try {
-          sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, '1');
+          sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, 'true');
         } catch {
           // Ignore storage restrictions in sandboxed iframes
         }
@@ -76,9 +89,21 @@ export const AdminPasswordModal: React.FC<AdminPasswordModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="admin-password-title"
-      className="fixed inset-0 z-50 bg-[#F8FAFC] flex items-center justify-center p-5"
+      className="fixed inset-0 z-50 bg-[#0F172A]/60 backdrop-blur-xs flex items-center justify-center p-5"
     >
-      <div className="max-w-md w-full rounded-2xl border border-slate-200 bg-white p-7 sm:p-8 space-y-6 shadow-xs">
+      <div className="relative max-w-md w-full rounded-2xl border border-slate-200 bg-white p-7 sm:p-8 space-y-6 shadow-xl">
+        {onCancel && (
+          <button
+            type="button"
+            disabled={checking}
+            onClick={onCancel}
+            aria-label="Close admin access prompt"
+            className="absolute top-4 right-4 p-2 rounded-xl text-slate-400 hover:text-[#0F172A] hover:bg-slate-100 transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+
         <div className="flex flex-col items-center text-center space-y-3">
           <CampusMarketLogo size="md" />
           <div className="w-12 h-12 rounded-2xl bg-[#EFF6FF] border border-[#DBEAFE] text-[#2563EB] flex items-center justify-center">
@@ -119,16 +144,29 @@ export const AdminPasswordModal: React.FC<AdminPasswordModalProps> = ({
             </p>
           )}
 
-          <button
-            type="submit"
-            disabled={checking}
-            className="w-full inline-flex items-center justify-center gap-2 py-3 px-5 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
-          >
-            {checking && <Loader2 className="w-4 h-4 animate-spin" />}
-            <span>{checking ? 'Verifying...' : 'Enter'}</span>
-          </button>
+          <div className="flex items-center gap-2.5">
+            {onCancel && (
+              <button
+                type="button"
+                disabled={checking}
+                onClick={onCancel}
+                className="flex-1 py-3 px-4 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-semibold transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+            )}
+            <button
+              type="submit"
+              disabled={checking}
+              className="flex-1 inline-flex items-center justify-center gap-2 py-3 px-5 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
+            >
+              {checking && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>{checking ? 'Verifying...' : 'Enter'}</span>
+            </button>
+          </div>
         </form>
       </div>
     </div>
   );
 };
+

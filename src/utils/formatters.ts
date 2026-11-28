@@ -209,3 +209,26 @@ export function formatTimestamp(value: unknown): string {
     return 'Recent';
   }
 }
+
+export function sanitizeSafeImageUrl(rawUrl?: string | null): string {
+  const trimmed = String(rawUrl ?? '').trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/')) {
+    return trimmed.startsWith('//') ? '' : trimmed;
+  }
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith('https://') ||
+    lower.startsWith('http://') ||
+    lower.startsWith('data:image/') ||
+    lower.startsWith('blob:')
+  ) {
+    return trimmed;
+  }
+  return '';
+}
+
+export function isValidSafeMediaUrl(rawUrl?: string | null): boolean {
+  return Boolean(sanitizeSafeImageUrl(rawUrl));
+}
+

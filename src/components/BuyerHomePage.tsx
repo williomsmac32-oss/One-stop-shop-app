@@ -19,6 +19,7 @@ import { ProductImage } from './CampusMarketLogo';
 import { ProductCard } from './ProductCard';
 import { BannerSkeleton, ProductRowSkeleton } from './SkeletonLoaders';
 import { getContrastColor, type BannerContrastClass } from '../utils/bannerContrast';
+import { sanitizeSafeImageUrl } from '../utils/formatters';
 
 interface BannerSlideItem {
   id: string;
@@ -31,7 +32,7 @@ const BannerSlideCard: React.FC<{ banner: BannerSlideItem }> = ({ banner }) => {
   const [textColorClass, setTextColorClass] = useState<BannerContrastClass>('text-white');
   const [imgError, setImgError] = useState(false);
 
-  const safeImageUrl = (banner.imageUrl || '').trim();
+  const safeImageUrl = sanitizeSafeImageUrl(banner?.imageUrl);
   const hasImage = Boolean(safeImageUrl) && !imgError;
 
   useEffect(() => {

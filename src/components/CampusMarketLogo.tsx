@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Package } from 'lucide-react';
+import { sanitizeSafeImageUrl } from '../utils/formatters';
 
 interface LogoProps {
   size?: 'sm' | 'md' | 'lg' | 'xl';
@@ -174,12 +175,13 @@ export const ProductImage: React.FC<SafeImageProps> = ({
 }) => {
   const [hasError, setHasError] = useState(false);
   const safeAlt = alt || 'Product';
+  const safeSrc = sanitizeSafeImageUrl(src);
 
   useEffect(() => {
     setHasError(false);
-  }, [src]);
+  }, [safeSrc]);
 
-  if (!src || hasError) {
+  if (!safeSrc || hasError) {
     return (
       <div className="w-full h-full bg-[#F8FAFC] flex flex-col items-center justify-center text-[#1E3A8A]/50 p-4 text-center">
         <Package className="w-8 h-8 mb-1.5 text-[#2563EB]/35" strokeWidth={1.5} />
@@ -192,7 +194,7 @@ export const ProductImage: React.FC<SafeImageProps> = ({
 
   return (
     <img
-      src={src}
+      src={safeSrc}
       alt={safeAlt}
       referrerPolicy="no-referrer"
       onError={() => setHasError(true)}

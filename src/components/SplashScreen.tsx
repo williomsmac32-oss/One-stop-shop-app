@@ -5,6 +5,7 @@ import {
   subscribeSplashScreens,
 } from '../services/marketplaceService';
 import type { SplashScreenItem } from '../types/marketplace';
+import { sanitizeSafeImageUrl } from '../utils/formatters';
 
 interface SplashScreenProps {
   onComplete: () => void;
@@ -31,6 +32,12 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
   const touchStartX = useRef<number | null>(null);
 
   useEffect(() => {
+    if (Array.isArray(initialScreens) && initialScreens.length === 3) {
+      setScreens(initialScreens);
+    }
+  }, [initialScreens]);
+
+  useEffect(() => {
     const unsub = subscribeSplashScreens((nextScreens) => {
       if (Array.isArray(nextScreens) && nextScreens.length > 0) {
         setScreens(nextScreens);
@@ -53,8 +60,9 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
   const safeStep = Math.min(Math.max(0, step), safeScreens.length - 1);
   const activeScreen = safeScreens[safeStep] || DEFAULT_SPLASH_SCREENS[0];
   const isLastStep = safeStep >= safeScreens.length - 1;
+  const safeImageUrl = sanitizeSafeImageUrl(activeScreen?.imageUrl);
   const hasValidImage =
-    Boolean(activeScreen?.imageUrl?.trim()) && !failedImages[activeScreen.id];
+    Boolean(safeImageUrl) && !failedImages[activeScreen.id];
 
   const handleNext = () => {
     if (isLastStep) {
@@ -94,7 +102,7 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
         {hasValidImage ? (
           <img
             key={activeScreen.id}
-            src={activeScreen.imageUrl}
+            src={safeImageUrl}
             alt={activeScreen.text || 'Store showcase'}
             referrerPolicy="no-referrer"
             onError={() =>

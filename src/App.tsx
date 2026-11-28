@@ -56,6 +56,7 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 const ADMIN_SCREEN_STORAGE_KEY = 'onestopshop_admin_screen';
+const LEGACY_ADMIN_SESSION_STORAGE_KEY = 'campus_market_admin_authed';
 const SAVED_FAVORITES_STORAGE_KEY = 'onestopshop_saved_favorites';
 const LEGACY_FAVORITES_STORAGE_KEY = 'campus_market_guest_favorites';
 const SPLASH_SEEN_KEY = 'hasSeenSplash';
@@ -138,20 +139,35 @@ function isDirectAdminUrlAttempt(): boolean {
   try {
     const path = window.location.pathname.toLowerCase();
     const hash = window.location.hash.toLowerCase();
-    return path === '/admin' || hash === '#admin' || hash === '#/admin';
+    const search = window.location.search.toLowerCase();
+    return (
+      path === '/admin' ||
+      path.startsWith('/admin/') ||
+      hash === '#admin' ||
+      hash.startsWith('#/admin') ||
+      search.includes('admin=')
+    );
   } catch {
     return false;
   }
 }
 
+function isAdminSessionAuthenticated(): boolean {
+  return safeGetSession(ADMIN_SESSION_STORAGE_KEY) === 'true';
+}
+
 export default function App() {
   const { showToast } = useToast();
-  const [adminAuthed, setAdminAuthed] = useState<boolean>(
-    () => safeGetSession(ADMIN_SESSION_STORAGE_KEY) === '1'
+  const initialDirectAdminAttempt = isDirectAdminUrlAttempt();
+
+  const [adminAuthed, setAdminAuthed] = useState<boolean>(() =>
+    isAdminSessionAuthenticated()
   );
+  const [showAdminPrompt, setShowAdminPrompt] = useState<boolean>(false);
   const [showSplash, setShowSplash] = useState<boolean>(() => {
     if (
-      safeGetSession(ADMIN_SESSION_STORAGE_KEY) === '1' &&
+      !initialDirectAdminAttempt &&
+      isAdminSessionAuthenticated() &&
       safeGetSession(ADMIN_SCREEN_STORAGE_KEY) === '1'
     ) {
       return false;
@@ -160,16 +176,17 @@ export default function App() {
   });
 
   const [screen, setScreen] = useState<AppScreen>(() => {
-    if (isDirectAdminUrlAttempt()) {
+    if (initialDirectAdminAttempt) {
+      safeRemoveSession(ADMIN_SCREEN_STORAGE_KEY);
       try {
         window.history.replaceState(null, '', '/');
       } catch {
         // Ignore history restrictions
       }
-      return 'buyer-account';
+      return 'buyer-home';
     }
     if (
-      safeGetSession(ADMIN_SESSION_STORAGE_KEY) === '1' &&
+      isAdminSessionAuthenticated() &&
       safeGetSession(ADMIN_SCREEN_STORAGE_KEY) === '1'
     ) {
       return 'admin-console';
@@ -270,6 +287,37 @@ export default function App() {
     }
   };
 
+  // Block direct /admin URL/hash navigation at runtime and enforce strict admin_auth session guard
+  useEffect(() => {
+    const handleRouteGuard = () => {
+      if (isDirectAdminUrlAttempt()) {
+        safeRemoveSession(ADMIN_SCREEN_STORAGE_KEY);
+        setShowAdminPrompt(false);
+        try {
+          window.history.replaceState(null, '', '/');
+        } catch {
+          // Ignore history restrictions
+        }
+        setScreen('buyer-home');
+      }
+    };
+
+    window.addEventListener('popstate', handleRouteGuard);
+    window.addEventListener('hashchange', handleRouteGuard);
+    return () => {
+      window.removeEventListener('popstate', handleRouteGuard);
+      window.removeEventListener('hashchange', handleRouteGuard);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (screen === 'admin-console' && (!adminAuthed || !isAdminSessionAuthenticated())) {
+      safeRemoveSession(ADMIN_SCREEN_STORAGE_KEY);
+      setAdminAuthed(false);
+      setScreen('buyer-home');
+    }
+  }, [screen, adminAuthed]);
+
   // Firebase Auth session persistence listener (Email/Password users stay logged in across reloads)
   useEffect(() => {
     const unsubAuth = onAuthStateChanged(auth, (user) => {
@@ -279,13 +327,14 @@ export default function App() {
       if (!hasAppliedInitialAuthRoute.current) {
         hasAppliedInitialAuthRoute.current = true;
         setScreen((prev) => {
-          if (prev === 'admin-console') return prev;
+          if (prev === 'admin-console' && isAdminSessionAuthenticated()) return prev;
+          if (initialDirectAdminAttempt) return 'buyer-home';
           return user ? 'buyer-home' : 'buyer-account';
         });
       }
     });
     return () => unsubAuth();
-  }, []);
+  }, [initialDirectAdminAttempt]);
 
   // Subscribe to signed-in user's Firestore/cached profile (username, avatar, status) & WhatsApp order history
   useEffect(() => {
@@ -431,15 +480,24 @@ export default function App() {
     window.scrollTo(0, 0);
   };
 
+  const safeCategories = Array.isArray(categories) ? categories : DEFAULT_CATEGORIES;
+  const safeSplashScreens =
+    Array.isArray(splashScreens) && splashScreens.length > 0
+      ? splashScreens
+      : DEFAULT_SPLASH_SCREENS;
+  const safeFavoriteIds = Array.isArray(favoriteIds) ? favoriteIds : [];
+  const safeUserOrders = Array.isArray(userOrders) ? userOrders : [];
+  const isAdminUnlocked = adminAuthed && isAdminSessionAuthenticated();
+
   // ============================================================================
   // Render Routing: 3-Screen Splash -> Login/Sign-Up Screen -> Home Page
   // ============================================================================
 
   // 0. Dynamic 3-Screen Splash Sequence (first visit only via hasSeenSplash)
-  if (showSplash && screen !== 'admin-console') {
+  if (showSplash && !(screen === 'admin-console' && isAdminUnlocked)) {
     return (
       <SplashScreen
-        initialScreens={splashScreens}
+        initialScreens={safeSplashScreens}
         onComplete={() => {
           safeSetLocal(SPLASH_SEEN_KEY, '1');
           setShowSplash(false);
@@ -449,36 +507,25 @@ export default function App() {
     );
   }
 
-  // 1. Private Admin Console (Password-gated via "admin120" search trigger, completely separate)
-  if (screen === 'admin-console') {
-    const isSessionUnlocked = adminAuthed;
-
-    if (!isSessionUnlocked) {
-      return (
-        <AdminPasswordModal
-          onUnlock={() => {
-            safeSetSession(ADMIN_SCREEN_STORAGE_KEY, '1');
-            setAdminAuthed(true);
-          }}
-        />
-      );
-    }
-
+  // 1. Private Admin Console (Strictly guarded by admin_auth === 'true' + 'admin120' trigger)
+  if (screen === 'admin-console' && isAdminUnlocked) {
     return (
       <AdminConsole
-        categories={categories}
-        platformSettings={platformSettings}
+        categories={safeCategories}
+        platformSettings={platformSettings || DEFAULT_PLATFORM_SETTINGS}
         storeWhatsappNumber={storeWhatsappNumber}
         trustedNowMs={trustedNowMs}
         onLockAdmin={() => {
           safeRemoveSession(ADMIN_SESSION_STORAGE_KEY);
+          safeRemoveSession(LEGACY_ADMIN_SESSION_STORAGE_KEY);
           safeRemoveSession(ADMIN_SCREEN_STORAGE_KEY);
           setAdminAuthed(false);
-          setScreen(authUser ? 'buyer-home' : 'buyer-account');
+          setShowAdminPrompt(false);
+          setScreen('buyer-home');
         }}
         onExitAdmin={() => {
           safeRemoveSession(ADMIN_SCREEN_STORAGE_KEY);
-          setScreen(authUser ? 'buyer-home' : 'buyer-account');
+          setScreen('buyer-home');
         }}
       />
     );
@@ -486,125 +533,145 @@ export default function App() {
 
   // 2. Storefront Interface (Home, Categories, Favorites, Product Detail, Account)
   const featuredProducts = (effectiveProducts || []).filter((p) => Boolean(p?.featured));
+  const activeBuyerScreen: AppScreen =
+    screen === 'admin-console' ? 'buyer-home' : screen;
 
   return (
-    <BuyerLayout
-      activeScreen={screen}
-      onNavigate={(next) => {
-        if (next === 'buyer-categories') {
-          setInitialCategoryFilter('all');
-        }
-        setScreen(next);
-      }}
-      userProfile={layoutUserProfile}
-      platformSettings={platformSettings}
-      featuredProducts={featuredProducts}
-      onSelectProduct={handleViewProduct}
-      favoritesCount={authUser ? favoriteIds.length : 0}
-      onAdminTrigger={() => {
-        const unlocked = safeGetSession(ADMIN_SESSION_STORAGE_KEY) === '1';
-        setAdminAuthed(unlocked);
-        if (unlocked) {
-          safeSetSession(ADMIN_SCREEN_STORAGE_KEY, '1');
-        }
-        setScreen('admin-console');
-      }}
-    >
-      {screen === 'buyer-home' && (
-        <BuyerHomePage
-          products={effectiveProducts}
-          categories={categories}
-          platformSettings={platformSettings}
-          displayCurrency={displayCurrency}
-          onChangeCurrency={setDisplayCurrency}
-          favoriteIds={authUser ? favoriteIds : []}
-          onToggleFavorite={handleToggleFavorite}
-          onViewProduct={handleViewProduct}
-          onOpenCategories={(categoryId) => {
-            setInitialCategoryFilter(categoryId || 'all');
-            setScreen('buyer-categories');
-          }}
-          loading={productsLoading}
-          bannersLoading={settingsLoading}
-        />
-      )}
-
-      {screen === 'buyer-categories' && (
-        <CategoriesView
-          categories={categories}
-          products={effectiveProducts}
-          displayCurrency={displayCurrency}
-          favoriteIds={authUser ? favoriteIds : []}
-          initialCategoryId={initialCategoryFilter}
-          onToggleFavorite={handleToggleFavorite}
-          onViewProduct={handleViewProduct}
-        />
-      )}
-
-      {screen === 'product-detail' && selectedProduct && (
-        <ProductDetailView
-          product={
-            effectiveProducts.find((p) => p.id === selectedProduct.id) ||
-            selectedProduct
+    <>
+      <BuyerLayout
+        activeScreen={activeBuyerScreen}
+        onNavigate={(next) => {
+          if (next === 'buyer-categories') {
+            setInitialCategoryFilter('all');
           }
-          userId={authUser?.uid}
-          platformSettings={platformSettings}
-          storeWhatsappNumber={storeWhatsappNumber}
-          trustedNowMs={trustedNowMs}
-          displayCurrency={displayCurrency}
-          onChangeCurrency={setDisplayCurrency}
-          isFavorite={Boolean(authUser && (favoriteIds || []).includes(selectedProduct.id))}
-          onToggleFavorite={handleToggleFavorite}
-          onBack={() => setScreen('buyer-home')}
+          setScreen(next);
+        }}
+        userProfile={layoutUserProfile}
+        platformSettings={platformSettings || DEFAULT_PLATFORM_SETTINGS}
+        featuredProducts={featuredProducts}
+        onSelectProduct={handleViewProduct}
+        favoritesCount={authUser ? safeFavoriteIds.length : 0}
+        onAdminTrigger={() => {
+          const unlocked = isAdminSessionAuthenticated();
+          setAdminAuthed(unlocked);
+          if (unlocked) {
+            safeSetSession(ADMIN_SCREEN_STORAGE_KEY, '1');
+            setScreen('admin-console');
+          } else {
+            safeRemoveSession(ADMIN_SCREEN_STORAGE_KEY);
+            setShowAdminPrompt(true);
+          }
+        }}
+      >
+        {activeBuyerScreen === 'buyer-home' && (
+          <BuyerHomePage
+            products={effectiveProducts}
+            categories={safeCategories}
+            platformSettings={platformSettings || DEFAULT_PLATFORM_SETTINGS}
+            displayCurrency={displayCurrency}
+            onChangeCurrency={setDisplayCurrency}
+            favoriteIds={authUser ? safeFavoriteIds : []}
+            onToggleFavorite={handleToggleFavorite}
+            onViewProduct={handleViewProduct}
+            onOpenCategories={(categoryId) => {
+              setInitialCategoryFilter(categoryId || 'all');
+              setScreen('buyer-categories');
+            }}
+            loading={productsLoading}
+            bannersLoading={settingsLoading}
+          />
+        )}
+
+        {activeBuyerScreen === 'buyer-categories' && (
+          <CategoriesView
+            categories={safeCategories}
+            products={effectiveProducts}
+            displayCurrency={displayCurrency}
+            favoriteIds={authUser ? safeFavoriteIds : []}
+            initialCategoryId={initialCategoryFilter}
+            onToggleFavorite={handleToggleFavorite}
+            onViewProduct={handleViewProduct}
+          />
+        )}
+
+        {activeBuyerScreen === 'product-detail' && selectedProduct && (
+          <ProductDetailView
+            product={
+              effectiveProducts.find((p) => p.id === selectedProduct.id) ||
+              selectedProduct
+            }
+            userId={authUser?.uid}
+            platformSettings={platformSettings || DEFAULT_PLATFORM_SETTINGS}
+            storeWhatsappNumber={storeWhatsappNumber}
+            trustedNowMs={trustedNowMs}
+            displayCurrency={displayCurrency}
+            onChangeCurrency={setDisplayCurrency}
+            isFavorite={Boolean(authUser && safeFavoriteIds.includes(selectedProduct.id))}
+            onToggleFavorite={handleToggleFavorite}
+            onBack={() => setScreen('buyer-home')}
+          />
+        )}
+
+        {activeBuyerScreen === 'product-detail' && !selectedProduct && (
+          <div className="h-[100dvh] w-full overflow-hidden flex flex-col items-center justify-center px-4 text-center space-y-4">
+            <h2 className="font-display font-bold text-2xl text-[#0F172A]">
+              Product Unavailable
+            </h2>
+            <p className="text-sm text-slate-600 max-w-sm">
+              This item is no longer selected. Return to the store catalog to keep browsing.
+            </p>
+            <button
+              type="button"
+              onClick={() => setScreen('buyer-home')}
+              className="px-6 py-3 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] text-white text-sm font-semibold transition-colors cursor-pointer"
+            >
+              Back to Store
+            </button>
+          </div>
+        )}
+
+        {activeBuyerScreen === 'buyer-favorites' && (
+          <FavoritesView
+            products={effectiveProducts}
+            favoriteIds={authUser ? safeFavoriteIds : []}
+            isAuthenticated={Boolean(authUser)}
+            displayCurrency={displayCurrency}
+            onToggleFavorite={handleToggleFavorite}
+            onViewProduct={handleViewProduct}
+            onBrowseHome={() => setScreen('buyer-home')}
+            onGoToAccount={() => setScreen('buyer-account')}
+          />
+        )}
+
+        {activeBuyerScreen === 'buyer-account' && (
+          <AccountView
+            authUser={authUser}
+            authLoading={authLoading}
+            buyerProfile={buyerProfile}
+            orders={safeUserOrders}
+            favoritesCount={authUser ? safeFavoriteIds.length : 0}
+            storeWhatsappNumber={storeWhatsappNumber}
+            isInstalled={isInstalled}
+            canInstallApp={!isInstalled && deferredPrompt !== null}
+            onInstallApp={handleInstallApp}
+            onAuthSuccess={() => setScreen('buyer-home')}
+            onBrowseHome={() => setScreen('buyer-home')}
+            onOpenFavorites={() => setScreen('buyer-favorites')}
+          />
+        )}
+      </BuyerLayout>
+
+      {showAdminPrompt && (
+        <AdminPasswordModal
+          onUnlock={() => {
+            safeSetSession(ADMIN_SCREEN_STORAGE_KEY, '1');
+            setAdminAuthed(true);
+            setShowAdminPrompt(false);
+            setScreen('admin-console');
+          }}
+          onCancel={() => setShowAdminPrompt(false)}
         />
       )}
-
-      {screen === 'product-detail' && !selectedProduct && (
-        <div className="h-[100dvh] w-full overflow-hidden flex flex-col items-center justify-center px-4 text-center space-y-4">
-          <h2 className="font-display font-bold text-2xl text-[#0F172A]">
-            Product Unavailable
-          </h2>
-          <p className="text-sm text-slate-600 max-w-sm">
-            This item is no longer selected. Return to the store catalog to keep browsing.
-          </p>
-          <button
-            type="button"
-            onClick={() => setScreen('buyer-home')}
-            className="px-6 py-3 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] text-white text-sm font-semibold transition-colors cursor-pointer"
-          >
-            Back to Store
-          </button>
-        </div>
-      )}
-
-      {screen === 'buyer-favorites' && (
-        <FavoritesView
-          products={effectiveProducts}
-          favoriteIds={authUser ? favoriteIds : []}
-          isAuthenticated={Boolean(authUser)}
-          displayCurrency={displayCurrency}
-          onToggleFavorite={handleToggleFavorite}
-          onViewProduct={handleViewProduct}
-          onBrowseHome={() => setScreen('buyer-home')}
-          onGoToAccount={() => setScreen('buyer-account')}
-        />
-      )}
-
-      {screen === 'buyer-account' && (
-        <AccountView
-          authUser={authUser}
-          authLoading={authLoading}
-          buyerProfile={buyerProfile}
-          orders={userOrders}
-          favoritesCount={authUser ? favoriteIds.length : 0}
-          isInstalled={isInstalled}
-          canInstallApp={!isInstalled && deferredPrompt !== null}
-          onInstallApp={handleInstallApp}
-          onAuthSuccess={() => setScreen('buyer-home')}
-          onBrowseHome={() => setScreen('buyer-home')}
-          onOpenFavorites={() => setScreen('buyer-favorites')}
-        />
-      )}
-    </BuyerLayout>
+    </>
   );
 }

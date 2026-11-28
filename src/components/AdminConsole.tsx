@@ -57,6 +57,8 @@ import {
 } from '../types/marketplace';
 import {
   formatPrice,
+  isValidSafeMediaUrl,
+  sanitizeSafeImageUrl,
   validateAndNormalizeWhatsApp,
 } from '../utils/formatters';
 import { CampusMarketLogo, ProductImage } from './CampusMarketLogo';
@@ -290,29 +292,30 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
   // Filtered products for "All Live Products" tab — searches ONLY by Product Title or Category
   const allLiveCatalogProducts = useMemo(() => {
+    const list = Array.isArray(products) ? products : [];
     const q = liveProductSearch.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter(
+    if (!q) return list;
+    return list.filter(
       (p) =>
-        (p.name || '').toLowerCase().includes(q) ||
-        (p.categoryName || '').toLowerCase().includes(q)
+        (p?.name || '').toLowerCase().includes(q) ||
+        (p?.categoryName || '').toLowerCase().includes(q)
     );
   }, [products, liveProductSearch]);
 
   const liveAvailableCount = useMemo(
     () =>
-      products.filter(
+      (Array.isArray(products) ? products : []).filter(
         (p) =>
-          (p.status === 'approved' || p.status === 'live') &&
-          p.availability !== 'out_of_stock'
+          (p?.status === 'approved' || p?.status === 'live') &&
+          p?.availability !== 'out_of_stock'
       ).length,
     [products]
   );
 
   const productCountByCategory = useMemo(() => {
     const counts: Record<string, number> = {};
-    for (const p of products) {
-      const key = (p.categoryId || 'other').trim().toLowerCase();
+    for (const p of Array.isArray(products) ? products : []) {
+      const key = (p?.categoryId || 'other').trim().toLowerCase();
       counts[key] = (counts[key] || 0) + 1;
     }
     return counts;
@@ -320,8 +323,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
   const uncategorizedProductCount = useMemo(() => {
     const activeIds = new Set(availableCategories.map((c) => c.id.toLowerCase()));
-    return products.filter(
-      (p) => !activeIds.has((p.categoryId || '').trim().toLowerCase())
+    return (Array.isArray(products) ? products : []).filter(
+      (p) => !activeIds.has((p?.categoryId || '').trim().toLowerCase())
     ).length;
   }, [products, availableCategories]);
 
@@ -396,8 +399,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       showToast(msg, 'error');
       return;
     }
-    if (!trimmedImageUrl) {
-      const msg = 'Please upload a product image or paste an image URL.';
+    if (!trimmedImageUrl || !isValidSafeMediaUrl(trimmedImageUrl)) {
+      const msg = 'Please upload a valid product image or provide a safe https:// image URL.';
       setFeedback({ type: 'error', text: msg });
       showToast(msg, 'error');
       return;
@@ -531,8 +534,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       showToast(msg, 'error');
       return;
     }
-    if (!trimmedImageUrl) {
-      const msg = 'Please upload a product image or provide an image URL.';
+    if (!trimmedImageUrl || !isValidSafeMediaUrl(trimmedImageUrl)) {
+      const msg = 'Please upload a valid product image or provide a safe https:// image URL.';
       setFeedback({ type: 'error', text: msg });
       showToast(msg, 'error');
       return;
@@ -652,8 +655,11 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   };
 
   const customBanners = useMemo(
-    () => (platformSettings.banners || []).filter((b) => b && b.isActive !== false),
-    [platformSettings.banners]
+    () =>
+      (Array.isArray(platformSettings?.banners) ? platformSettings.banners : []).filter(
+        (b) => Boolean(b && b.id && b.isActive !== false)
+      ),
+    [platformSettings?.banners]
   );
 
   const tabs: { id: AdminTab; label: string; badge?: number }[] = [
@@ -943,6 +949,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                     availability: isSold
                                       ? 'in_stock'
                                       : 'out_of_stock',
+                                    stock: isSold ? 1 : 0,
                                   },
                                   isSold
                                     ? 'product_marked_available'
@@ -1779,20 +1786,27 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                 <button
                                   type="button"
                                   disabled={busy}
-                                  onClick={() =>
+                                  onClick={() => {
+                                    const trimmedImg = editBannerImageUrl.trim();
+                                    if (trimmedImg && !isValidSafeMediaUrl(trimmedImg)) {
+                                      const msg = 'Banner image URL must start with https:// or http://.';
+                                      setFeedback({ type: 'error', text: msg });
+                                      showToast(msg, 'error');
+                                      return;
+                                    }
                                     runAction(async () => {
                                       await adminUpdateCustomBanner(
                                         platformSettings,
                                         banner.id,
                                         {
-                                          title: editBannerTitle,
-                                          subtitle: editBannerSubtitle,
-                                          imageUrl: editBannerImageUrl,
+                                          title: editBannerTitle.trim(),
+                                          subtitle: editBannerSubtitle.trim(),
+                                          imageUrl: trimmedImg,
                                         }
                                       );
                                       setEditingBannerId(null);
-                                    }, `Updated banner "${editBannerTitle}".`)
-                                  }
+                                    }, `Updated banner "${editBannerTitle.trim()}".`);
+                                  }}
                                   className="px-3.5 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1E3A8A] text-white text-xs font-semibold cursor-pointer"
                                 >
                                   Save Banner
@@ -1886,11 +1900,18 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     return;
                   }
                   const uploadedTitle = newBannerTitle.trim();
+                  const trimmedBannerImage = newBannerImageUrl.trim();
+                  if (trimmedBannerImage && !isValidSafeMediaUrl(trimmedBannerImage)) {
+                    const msg = 'Banner image URL must start with https:// or http://.';
+                    setFeedback({ type: 'error', text: msg });
+                    showToast(msg, 'error');
+                    return;
+                  }
                   await runAction(async () => {
                     await adminAddCustomBanner(platformSettings, {
                       title: uploadedTitle,
                       subtitle: newBannerSubtitle.trim(),
-                      imageUrl: newBannerImageUrl.trim(),
+                      imageUrl: trimmedBannerImage,
                     });
                     setNewBannerTitle('');
                     setNewBannerSubtitle('');
@@ -1977,10 +1998,10 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     />
                   </div>
 
-                  {newBannerImageUrl && (
+                  {sanitizeSafeImageUrl(newBannerImageUrl) && (
                     <div className="relative rounded-xl border border-slate-200 overflow-hidden bg-slate-50 max-w-sm">
                       <img
-                        src={newBannerImageUrl}
+                        src={sanitizeSafeImageUrl(newBannerImageUrl)}
                         alt="Custom banner preview"
                         className="w-full h-36 object-cover"
                       />
@@ -2227,9 +2248,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               </div>
 
               <div className="space-y-4">
-                {splashScreensDraft.map((screenItem, index) => (
+                {(Array.isArray(splashScreensDraft) ? splashScreensDraft : []).map((screenItem, index) => (
                   <div
-                    key={screenItem.id}
+                    key={screenItem?.id || index}
                     className="p-4 rounded-xl border border-slate-200 bg-[#F8FAFC] space-y-3"
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -2243,9 +2264,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
                     <div className="grid grid-cols-1 sm:grid-cols-[160px_1fr] gap-4 items-start">
                       <div className="relative aspect-[16/9] sm:aspect-[4/3] w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-900">
-                        {screenItem.imageUrl ? (
+                        {sanitizeSafeImageUrl(screenItem?.imageUrl) ? (
                           <img
-                            src={screenItem.imageUrl}
+                            src={sanitizeSafeImageUrl(screenItem.imageUrl)}
                             alt={`Splash Screen ${index + 1} preview`}
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"

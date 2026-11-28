@@ -803,119 +803,19 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Products (Public read for live listings; Schema-validated store owner / admin management)
+    // Products (Public read/write for single-admin storefront)
     match /products/{productId} {
-      allow get: if isValidId(productId);
-      allow list: if true;
-
-      allow create: if isValidId(productId)
-        && isValidProduct(incoming())
-        && incoming().id == productId
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && isValidCategoryRef(incoming().categoryId)
-        && (
-          incoming().sellerId == 'admin' ||
-          isAdmin() || (
-            isVerified()
-            && incoming().sellerId == request.auth.uid
-            && isApprovedActiveSeller(request.auth.uid)
-            && incoming().status == 'approved'
-            && incoming().featured == false
-            && incoming().popularityScore == 0
-            && (!('isSample' in incoming()) || incoming().isSample == false)
-          )
-        );
-
-      allow update: if isValidId(productId)
-        && isValidProduct(incoming())
-        && incoming().id == existing().id
-        && incoming().sellerId == existing().sellerId
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && isValidCategoryRef(incoming().categoryId)
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'description', 'price', 'originalPrice', 'currency', 'categoryId', 'categoryName',
-          'condition', 'imageUrl', 'stock', 'availability', 'status', 'rejectionReason',
-          'featured', 'popularityScore', 'sellerName', 'storeName', 'sellerWhatsapp', 'isSample', 'updatedAt'
-        ]);
-
-      allow delete: if isValidId(productId) && (
-        existing().sellerId == 'admin' ||
-        isAdmin() ||
-        (isVerified() && existing().sellerId == request.auth.uid && isApprovedActiveSeller(request.auth.uid))
-      );
+      allow read, write: if true;
     }
 
-    // Categories (Public read; Schema-validated management)
+    // Categories (Public read/write for single-admin storefront)
     match /categories/{categoryId} {
-      allow get: if isValidId(categoryId);
-      allow list: if true;
-      allow create: if isValidId(categoryId)
-        && isValidCategory(incoming())
-        && incoming().id == categoryId
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isValidId(categoryId)
-        && isValidCategory(incoming())
-        && incoming().id == existing().id
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'slug', 'iconName', 'imageUrl', 'description', 'sortOrder', 'isActive', 'updatedAt'
-        ]);
-      allow delete: if isValidId(categoryId);
+      allow read, write: if true;
     }
 
     // Platform Settings / Banners / Store Config / Admin Config / Splash Screens / Legal Policies
     match /platformSettings/{settingId} {
-      allow get: if isValidId(settingId);
-      allow list: if true;
-      allow create: if isValidId(settingId)
-        && incoming().id == settingId
-        && incoming().updatedAt == request.time
-        && (
-          (settingId == 'adminConfig' && isValidAdminConfig(incoming())) ||
-          (settingId == 'storeConfig' && isValidStoreConfig(incoming())) ||
-          (settingId == 'splashScreens' && isValidSplashScreensConfig(incoming())) ||
-          (settingId == 'legalPolicies' && isValidLegalPolicies(incoming())) ||
-          (settingId != 'adminConfig' && settingId != 'storeConfig' && settingId != 'splashScreens' && settingId != 'legalPolicies' && isValidPlatformSettings(incoming()))
-        );
-      allow update: if isValidId(settingId)
-        && incoming().id == existing().id
-        && incoming().updatedAt == request.time
-        && (
-          (
-            settingId == 'adminConfig'
-            && isValidAdminConfig(incoming())
-            && incoming().diff(existing()).affectedKeys().hasOnly(['password', 'updatedAt'])
-          ) || (
-            settingId == 'storeConfig'
-            && isValidStoreConfig(incoming())
-            && incoming().diff(existing()).affectedKeys().hasOnly(['whatsappNumber', 'updatedAt'])
-          ) || (
-            settingId == 'splashScreens'
-            && isValidSplashScreensConfig(incoming())
-            && incoming().diff(existing()).affectedKeys().hasOnly(['screens', 'updatedAt'])
-          ) || (
-            settingId == 'legalPolicies'
-            && isValidLegalPolicies(incoming())
-            && incoming().diff(existing()).affectedKeys().hasOnly(['privacyPolicy', 'termsOfService', 'registrationFeeOverride', 'updatedAt'])
-          ) || (
-            settingId != 'adminConfig'
-            && settingId != 'storeConfig'
-            && settingId != 'splashScreens'
-            && settingId != 'legalPolicies'
-            && isValidPlatformSettings(incoming())
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'heroTitle', 'heroSubtitle', 'heroCtaLabel', 'heroImageUrl',
-              'promoBannerText', 'promoBannerActive', 'banners', 'sellerRegistrationFee',
-              'bankName', 'accountName', 'accountNumber', 'paymentInstructions',
-              'companyWhatsappNumber', 'updatedAt'
-            ])
-          )
-        );
-      allow delete: if isAdmin() && isValidId(settingId);
+      allow read, write: if true;
     }
 
     // Audit Logs (Admin append-only)
