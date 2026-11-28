@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { GoogleGenAI } from '@google/genai';
 import {
   ArrowLeft,
   Check,
@@ -374,6 +375,65 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     }
   };
 
+  const resolveBrowserImageInlinePart = async (
+    rawUrl: string
+  ): Promise<{ inlineData: { mimeType: string; data: string } } | null> => {
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return null;
+
+    if (trimmed.startsWith('data:image/')) {
+      const match = /^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i.exec(
+        trimmed
+      );
+      if (!match) return null;
+      const mimeType =
+        match[1].toLowerCase() === 'image/jpg'
+          ? 'image/jpeg'
+          : match[1].toLowerCase();
+      return {
+        inlineData: {
+          mimeType,
+          data: match[2].replace(/\s+/g, ''),
+        },
+      };
+    }
+
+    if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
+      try {
+        const res = await fetch(trimmed, {
+          signal: AbortSignal.timeout(6000),
+        });
+        if (!res.ok) return null;
+        const blob = await res.blob();
+        if (!blob.type.startsWith('image/') || blob.size > 4 * 1024 * 1024) {
+          return null;
+        }
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error('Failed to read image blob'));
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.readAsDataURL(blob);
+        });
+        const match = /^data:(image\/[^;]+);base64,(.+)$/i.exec(dataUrl);
+        if (!match) return null;
+        const mimeType =
+          match[1].toLowerCase() === 'image/jpg'
+            ? 'image/jpeg'
+            : match[1].toLowerCase();
+        return {
+          inlineData: {
+            mimeType,
+            data: match[2],
+          },
+        };
+      } catch {
+        return null;
+      }
+    }
+
+    return null;
+  };
+
   const requestAiProductDescription = async (params: {
     title: string;
     currentDescription: string;
@@ -387,31 +447,51 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       throw new Error('Enter a product title or upload an image first.');
     }
 
-    const matchedCategory = availableCategories.find((c) => c.id === params.categoryId);
-    const response = await fetch('/api/ai/generate-product-description', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        title: trimmedTitle,
-        currentDescription: params.currentDescription.trim(),
-        imageUrl: trimmedImage,
-        categoryName: matchedCategory?.name || '',
-        condition: params.condition,
-      }),
-    });
-
-    const data = (await response.json().catch(() => ({}))) as {
-      description?: string;
-      error?: string;
-    };
-
-    if (!response.ok || !data.description) {
+    const apiKey = String(import.meta.env.VITE_GEMINI_API_KEY || '').trim();
+    if (!apiKey) {
       throw new Error(
-        data.error || 'Failed to generate product description with AI.'
+        'Gemini API key is missing. Add VITE_GEMINI_API_KEY in your environment variables.'
       );
     }
 
-    return data.description;
+    const matchedCategory = availableCategories.find((c) => c.id === params.categoryId);
+    const safeTitle = trimmedTitle || 'Untitled Product';
+    const safeNotes = params.currentDescription.trim() || 'None';
+    const safeCondition = params.condition || 'Brand New';
+    const categoryText = matchedCategory?.name
+      ? ` Category: ${matchedCategory.name}.`
+      : '';
+
+    const promptText = `You are an expert e-commerce copywriter. Write a professional, enticing, and detailed product description (3-4 sentences) for this product. It is in ${safeCondition} condition. Base the description on the image, title, and current notes. Product Title: ${safeTitle}. Current Notes: ${safeNotes}. Do not use quotes.${categoryText}`;
+
+    const imagePart = trimmedImage
+      ? await resolveBrowserImageInlinePart(trimmedImage)
+      : null;
+
+    const parts: Array<
+      { inlineData: { mimeType: string; data: string } } | { text: string }
+    > = [];
+    if (imagePart) {
+      parts.push(imagePart);
+    }
+    parts.push({ text: promptText });
+
+    const ai = new GoogleGenAI({ apiKey });
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: { parts },
+    });
+
+    const cleaned = String(response.text ?? '')
+      .trim()
+      .replace(/^["'“”]+|["'“”]+$/g, '')
+      .trim();
+
+    if (!cleaned) {
+      throw new Error('AI could not generate a description. Please try again.');
+    }
+
+    return cleaned;
   };
 
   const handleGenerateNewDescription = async () => {

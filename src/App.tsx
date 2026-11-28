@@ -609,6 +609,10 @@ export default function App() {
             onChangeCurrency={setDisplayCurrency}
             isFavorite={Boolean(authUser && safeFavoriteIds.includes(selectedProduct.id))}
             onToggleFavorite={handleToggleFavorite}
+            onRequireAuth={() => {
+              setScreen('buyer-account');
+              window.scrollTo(0, 0);
+            }}
             onBack={() => setScreen('buyer-home')}
           />
         )}
