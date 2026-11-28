@@ -355,8 +355,8 @@ export function formatSubscriptionDate(value: unknown): string {
 /**
  * Resolves the buyer WhatsApp & Call CTA dynamically based on the seller's live subscription status:
  * - Active subscription -> routes directly to the seller's own registered WhatsApp & allows direct Call.
- * - Expired subscription -> routes WhatsApp to the official CAMPUS MARKET company WhatsApp configured in Admin PlatformSettings,
- *   with a product-specific enquiry message requesting CAMPUS MARKET support to confirm availability/reach the seller.
+ * - Expired subscription -> routes WhatsApp to the official ONE STOP SHOP company WhatsApp configured in Admin PlatformSettings,
+ *   with a product-specific enquiry message requesting ONE STOP SHOP support to confirm availability/reach the seller.
  *   Never falls back to an expired seller's number if company WhatsApp is unconfigured!
  */
 export function resolveBuyerProductContact(params: {
@@ -458,7 +458,7 @@ export function resolveBuyerProductContact(params: {
     };
   }
 
-  // Seller subscription is expired or inactive -> MUST route via official CAMPUS MARKET company WhatsApp (NEVER fall back to expired seller number)
+  // Seller subscription is expired or inactive -> MUST route via official ONE STOP SHOP company WhatsApp (NEVER fall back to expired seller number)
   const companyRaw = (platformSettings.companyWhatsappNumber || '').trim();
   const companyValidation = companyRaw
     ? validateAndNormalizeWhatsApp(companyRaw)
@@ -476,15 +476,15 @@ export function resolveBuyerProductContact(params: {
       targetNumberFormatted: '',
       targetNumberNormalized: '',
       prefilledMessage: '',
-      notice: 'Seller availability must be confirmed through CAMPUS MARKET.',
+      notice: 'Seller availability must be confirmed through ONE STOP SHOP.',
       unavailableReason:
-        'Official CAMPUS MARKET support WhatsApp contact is not configured yet. Direct seller contact is temporarily disabled while the seller subscription is expired.',
+        'Official ONE STOP SHOP support WhatsApp contact is not configured yet. Direct seller contact is temporarily disabled while the seller subscription is expired.',
     };
   }
 
   const companyNormalized = normalizeWhatsAppNumber(companyValidation.normalized);
   const companyFormatted = formatInternationalWhatsApp(companyNormalized);
-  const enquiryMessage = `Hello CAMPUS MARKET, I am interested in the ${safeProductName} listed on your marketplace. Please help me contact the seller or confirm availability.`;
+  const enquiryMessage = `Hello ONE STOP SHOP, I am interested in the ${safeProductName} listed on your store. Please help me contact the seller or confirm availability.`;
 
   return {
     contactAvailable: true,
@@ -498,6 +498,6 @@ export function resolveBuyerProductContact(params: {
     targetNumberNormalized: companyNormalized,
     prefilledMessage: enquiryMessage,
     notice:
-      'Seller availability must be confirmed through CAMPUS MARKET. Messages for this listing are handled via the official CAMPUS MARKET support desk.',
+      'Seller availability must be confirmed through ONE STOP SHOP. Messages for this listing are handled via the official ONE STOP SHOP support desk.',
   };
 }

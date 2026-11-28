@@ -19,99 +19,38 @@ interface SidebarCategoryItem {
   id: string;
   name: string;
   iconName: string;
-  aliasIds: string[];
+  slug?: string;
 }
 
-const ORDERED_CATEGORIES: SidebarCategoryItem[] = [
-  {
-    id: 'beauty-care',
-    name: 'Beauty & Care',
-    iconName: 'Sparkles',
-    aliasIds: ['beauty-care', 'beauty'],
-  },
-  {
-    id: 'beddings',
-    name: 'Beddings',
-    iconName: 'Home',
-    aliasIds: ['beddings', 'bedding', 'home-living'],
-  },
-  {
-    id: 'books-study',
-    name: 'Books & Study',
-    iconName: 'BookOpen',
-    aliasIds: ['books-study', 'books', 'study', 'stationery'],
-  },
-  {
-    id: 'electronics',
-    name: 'Electronics',
-    iconName: 'Headphones',
-    aliasIds: ['electronics', 'gaming'],
-  },
-  {
-    id: 'fashion-style',
-    name: 'Fashion & Style',
-    iconName: 'Shirt',
-    aliasIds: ['fashion-style', 'fashion', 'shoes', 'accessories'],
-  },
-  {
-    id: 'food-provisions',
-    name: 'Food & Provisions',
-    iconName: 'Utensils',
-    aliasIds: ['food-provisions', 'food', 'provisions', 'groceries'],
-  },
-  {
-    id: 'hostel-essentials',
-    name: 'Hostel Essentials',
-    iconName: 'Armchair',
-    aliasIds: ['hostel-essentials', 'furniture', 'appliances'],
-  },
-  {
-    id: 'houses-rentals',
-    name: 'Houses & Rentals',
-    iconName: 'Building2',
-    aliasIds: ['houses-rentals', 'houses', 'rentals', 'accommodation', 'apartments'],
-  },
-  {
-    id: 'phones-gadgets',
-    name: 'Phones & Gadgets',
-    iconName: 'Smartphone',
-    aliasIds: ['phones-gadgets', 'phones', 'laptops', 'gadgets'],
-  },
-  {
-    id: 'services',
-    name: 'Services',
-    iconName: 'Wrench',
-    aliasIds: ['services', 'sports'],
-  },
-];
+function productMatchesCategory(product: Product, cat: Category): boolean {
+  const pCatId = (product?.categoryId || '').trim().toLowerCase();
+  const cId = (cat?.id || '').trim().toLowerCase();
+  const cSlug = (cat?.slug || '').trim().toLowerCase();
+  if (pCatId && (pCatId === cId || (cSlug && pCatId === cSlug))) {
+    return true;
+  }
+  return false;
+}
 
-function resolveCategorySelection(rawId?: string): string {
+function resolveCategorySelection(
+  rawId: string | undefined,
+  activeCategories: Category[],
+  hasUncategorized: boolean
+): string {
   const normalized = (rawId || '').trim().toLowerCase();
   if (!normalized || normalized === 'all') {
-    return ORDERED_CATEGORIES[0].id;
+    return 'all';
   }
-  const found = ORDERED_CATEGORIES.find(
+  if (normalized === 'uncategorized' && hasUncategorized) {
+    return 'uncategorized';
+  }
+  const found = activeCategories.find(
     (cat) =>
-      cat.id === normalized ||
-      cat.name.toLowerCase() === normalized ||
-      (cat.aliasIds || []).includes(normalized)
+      cat.id.toLowerCase() === normalized ||
+      cat.slug.toLowerCase() === normalized ||
+      cat.name.toLowerCase() === normalized
   );
-  return found ? found.id : ORDERED_CATEGORIES[0].id;
-}
-
-function productMatchesSidebarCategory(
-  product: Product,
-  cat: SidebarCategoryItem
-): boolean {
-  const pCatId = (product?.categoryId || '').trim().toLowerCase();
-  const pCatName = (product?.categoryName || '').trim().toLowerCase();
-  const aliases = cat.aliasIds || [];
-  return (
-    pCatId === cat.id ||
-    pCatName === cat.name.toLowerCase() ||
-    aliases.includes(pCatId) ||
-    aliases.some((alias) => pCatName === alias.replace('-', ' '))
-  );
+  return found ? found.id : 'all';
 }
 
 export const CategoriesView: React.FC<CategoriesViewProps> = ({
@@ -123,50 +62,108 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({
   onToggleFavorite,
   onViewProduct,
 }) => {
-  const safeCategories = useMemo(
-    () => (ORDERED_CATEGORIES || []).length > 0 ? ORDERED_CATEGORIES : (categories || []),
+  const activeCategories = useMemo(
+    () =>
+      (Array.isArray(categories) ? categories : []).filter((c) =>
+        Boolean(c && c.id && c.isActive !== false)
+      ),
     [categories]
   );
+
   const safeProducts = useMemo(
     () => (Array.isArray(products) ? products : []).filter((p) => Boolean(p && p.id)),
     [products]
   );
+
   const safeFavoriteIds = useMemo(
     () => (Array.isArray(favoriteIds) ? favoriteIds : []),
     [favoriteIds]
   );
 
+  const uncategorizedProducts = useMemo(
+    () =>
+      safeProducts.filter(
+        (p) => !activeCategories.some((cat) => productMatchesCategory(p, cat))
+      ),
+    [safeProducts, activeCategories]
+  );
+
+  const hasUncategorized = uncategorizedProducts.length > 0;
+
+  const sidebarItems: SidebarCategoryItem[] = useMemo(() => {
+    const items: SidebarCategoryItem[] = [
+      { id: 'all', name: 'All Items', iconName: 'LayoutGrid' },
+      ...activeCategories.map((c) => ({
+        id: c.id,
+        name: c.name,
+        iconName: c.iconName || 'Package',
+        slug: c.slug,
+      })),
+    ];
+    if (hasUncategorized) {
+      items.push({
+        id: 'uncategorized',
+        name: 'Uncategorized',
+        iconName: 'Package',
+      });
+    }
+    return items;
+  }, [activeCategories, hasUncategorized]);
+
   const [selectedId, setSelectedId] = useState<string>(() =>
-    resolveCategorySelection(initialCategoryId)
+    resolveCategorySelection(initialCategoryId, activeCategories, hasUncategorized)
   );
 
   useEffect(() => {
-    setSelectedId(resolveCategorySelection(initialCategoryId));
+    setSelectedId(
+      resolveCategorySelection(initialCategoryId, activeCategories, hasUncategorized)
+    );
   }, [initialCategoryId]);
 
-  const activeCategory = useMemo(
-    () =>
-      ORDERED_CATEGORIES.find((cat) => cat.id === selectedId) || ORDERED_CATEGORIES[0],
-    [selectedId]
+  // Real-time guard: if Admin deletes the currently selected category, fall back cleanly to "All Items"
+  useEffect(() => {
+    if (selectedId === 'all') return;
+    if (selectedId === 'uncategorized') {
+      if (!hasUncategorized) {
+        setSelectedId('all');
+      }
+      return;
+    }
+    const stillExists = activeCategories.some((cat) => cat.id === selectedId);
+    if (!stillExists) {
+      setSelectedId('all');
+    }
+  }, [activeCategories, hasUncategorized, selectedId]);
+
+  const activeItem = useMemo(
+    () => sidebarItems.find((item) => item.id === selectedId) || sidebarItems[0],
+    [sidebarItems, selectedId]
   );
 
   const countsByCategory = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const cat of ORDERED_CATEGORIES || []) {
-      counts[cat.id] = (safeProducts || []).filter((p) =>
-        productMatchesSidebarCategory(p, cat)
-      ).length;
+    const counts: Record<string, number> = {
+      all: safeProducts.length,
+      uncategorized: uncategorizedProducts.length,
+    };
+    for (const cat of activeCategories) {
+      counts[cat.id] = safeProducts.filter((p) => productMatchesCategory(p, cat)).length;
     }
     return counts;
-  }, [safeProducts]);
+  }, [safeProducts, activeCategories, uncategorizedProducts.length]);
 
-  const visibleProducts = useMemo(
-    () =>
-      (safeProducts || []).filter((p) =>
-        productMatchesSidebarCategory(p, activeCategory)
-      ),
-    [safeProducts, activeCategory]
-  );
+  const visibleProducts = useMemo(() => {
+    if (selectedId === 'all') {
+      return safeProducts;
+    }
+    if (selectedId === 'uncategorized') {
+      return uncategorizedProducts;
+    }
+    const matchedCat = activeCategories.find((c) => c.id === selectedId);
+    if (!matchedCat) {
+      return safeProducts;
+    }
+    return safeProducts.filter((p) => productMatchesCategory(p, matchedCat));
+  }, [safeProducts, uncategorizedProducts, activeCategories, selectedId]);
 
   return (
     <div className="max-w-7xl mx-auto sm:px-6 lg:px-8 sm:py-5 flex flex-col">
@@ -179,14 +176,14 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({
 
       {/* Split-Screen 30% Left Sidebar + 70% Right 2-Column Product Grid */}
       <div className="flex w-full h-[calc(100dvh-11.25rem)] md:h-[calc(100dvh-9.5rem)] min-h-[440px] sm:rounded-2xl border-b sm:border border-slate-200 bg-white overflow-hidden shadow-[0_4px_20px_rgba(15,23,42,0.04)]">
-        {/* LEFT SIDEBAR (~30% width): Vertically scrollable ordered categories */}
+        {/* LEFT SIDEBAR (~30% width): Real-time Firestore categories */}
         <aside
           aria-label="Categories list"
           className="w-[32%] sm:w-[30%] max-w-[260px] shrink-0 h-full overflow-y-auto bg-[#F8FAFC] border-r border-slate-200 divide-y divide-slate-200/70"
         >
-          {(safeCategories || []).map((cat) => {
-            const catId = cat?.id || '';
-            const catName = cat?.name || 'Category';
+          {sidebarItems.map((cat) => {
+            const catId = cat.id;
+            const catName = cat.name || 'Category';
             const isSelected = selectedId === catId;
             const count = countsByCategory[catId] ?? 0;
 
@@ -215,7 +212,7 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({
                   }`}
                 >
                   <CategoryIcon
-                    name={cat?.iconName || 'Package'}
+                    name={cat.iconName || 'Package'}
                     className="w-4 h-4"
                   />
                 </span>
@@ -238,12 +235,12 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({
 
         {/* RIGHT SIDE (~70% width): Selected category header + 2-column product grid */}
         <section
-          aria-label={activeCategory?.name || 'Category products'}
+          aria-label={activeItem?.name || 'Category products'}
           className="flex-1 min-w-0 w-[68%] sm:w-[70%] h-full overflow-y-auto bg-white p-3 sm:p-5"
         >
           <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-100">
             <h2 className="font-display font-bold text-sm sm:text-lg text-[#0F172A] truncate">
-              {activeCategory?.name || 'Category'}
+              {activeItem?.name || 'All Items'}
             </h2>
             <span className="text-[11px] sm:text-xs font-medium text-slate-500 tabular-nums shrink-0">
               {visibleProducts.length}{' '}
@@ -257,7 +254,7 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({
                 <Package className="w-6 h-6" />
               </div>
               <p className="font-display font-semibold text-sm text-[#0F172A]">
-                No products in {activeCategory?.name || 'this category'} yet
+                No products in {activeItem?.name || 'this category'} yet
               </p>
               <p className="text-xs text-slate-500 max-w-xs">
                 Items added to this category will appear here automatically.
@@ -265,7 +262,7 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
-              {(visibleProducts || []).map((product) => {
+              {visibleProducts.map((product) => {
                 if (!product || !product.id) return null;
                 const safeName = product?.name || 'Product';
                 const safeImageUrl = product?.imageUrl || '';

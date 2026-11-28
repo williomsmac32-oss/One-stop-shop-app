@@ -5,7 +5,6 @@ import {
   setPersistence,
 } from 'firebase/auth';
 import { initializeFirestore } from 'firebase/firestore';
-import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
@@ -20,7 +19,6 @@ if (typeof window !== 'undefined') {
     // Fallback gracefully if storage is restricted
   });
 }
-export const storage = getStorage(app);
 
 export enum OperationType {
   CREATE = 'create',

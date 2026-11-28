@@ -7,34 +7,23 @@ import {
   Image as ImageIcon,
   Loader2,
   Lock,
-  MessageSquare,
-  Newspaper,
   Package,
   Pencil,
   Phone,
-  Pin,
   Plus,
   RefreshCw,
   Search,
   ShieldCheck,
+  Tag,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import {import { uploadProductImage } from '../services/storage';
-  createGistSubmission,
-  deleteCampusGistPost,
-  deleteNewsCategory,
+import {
   getCampusExtensionsSnapshot,
-  moderateGistSubmission,
-  publishCampusGistPost,
   subscribeCampusExtensions,
-  togglePinCampusGistPost,
-  updateCampusGistPost,
-  updateGistSubmission,
   updateLegalPoliciesConfig,
-  upsertNewsCategory,
-} from '../services/campusMetadataServices';
+} from '../services/campusMetadataService';
 import {
   DEFAULT_SPLASH_SCREENS,
   DEFAULT_STORE_WHATSAPP_NUMBER,
@@ -44,6 +33,7 @@ import {
   adminDeleteCustomBanner,
   adminDeleteProduct,
   adminModerateProduct,
+  adminSeedDefaultCategories,
   adminUpdateAdminPassword,
   adminUpdateCustomBanner,
   adminUpdatePlatformSettings,
@@ -55,12 +45,9 @@ import {
   subscribeStoreWhatsAppNumber,
 } from '../services/marketplaceService';
 import { syncTrustedServerTime } from '../services/serverTimeService';
+import { uploadProductImage } from '../services/storage';
 import {
-import {
-  DEFAULT_CATEGORIES,
-  type CampusGistPost,
   type Category,
-  type GistSubmission,
   type PlatformSettings,
   type Product,
   type ProductAvailability,
@@ -70,7 +57,6 @@ import {
 } from '../types/marketplace';
 import {
   formatPrice,
-  formatTimestamp,
   validateAndNormalizeWhatsApp,
 } from '../utils/formatters';
 import { CampusMarketLogo, ProductImage } from './CampusMarketLogo';
@@ -88,11 +74,9 @@ interface AdminConsoleProps {
 type AdminTab =
   | 'all-live-products'
   | 'add-new-product'
-  | 'news-manager'
-  | 'gist-submissions'
+  | 'categories'
+  | 'banners'
   | 'settings';
-
-type GistSubmissionFilter = 'all' | GistSubmission['status'];
 
 const CONDITION_OPTIONS: ProductCondition[] = [
   'Brand New',
@@ -170,14 +154,14 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
   // Tab 2: Add New Product state
   const availableCategories = useMemo(
-    () => (categories.length > 0 ? categories : DEFAULT_CATEGORIES),
+    () => (Array.isArray(categories) ? categories : []).filter((c) => Boolean(c && c.id)),
     [categories]
   );
   const [newTitle, setNewTitle] = useState('');
   const [newPrice, setNewPrice] = useState('');
   const [newOriginalPrice, setNewOriginalPrice] = useState('');
   const [newCategoryId, setNewCategoryId] = useState<string>(
-    availableCategories[0]?.id || 'phones'
+    availableCategories[0]?.id || 'other'
   );
   const [newCondition, setNewCondition] = useState<ProductCondition>('Brand New');
   const [newDescription, setNewDescription] = useState('');
@@ -185,45 +169,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [uploadingProductImage, setUploadingProductImage] = useState(false);
   const productImageFileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Tab 3: Store News Manager state
-  const [newsAuthorDesk, setNewsAuthorDesk] = useState('Store Editorial Desk');
-  const [newsContent, setNewsContent] = useState('');
-  const [newsCategoryId, setNewsCategoryId] = useState(
-    campusStore.newsCategories[0]?.id || 'store-news'
-  );
-  const [newsBannerUrl, setNewsBannerUrl] = useState('');
-  const [newsPinToTop, setNewsPinToTop] = useState(false);
-  const [newNewsCatName, setNewNewsCatName] = useState('');
-  const [editingNewsCatId, setEditingNewsCatId] = useState<string | null>(null);
-  const [editingNewsCatName, setEditingNewsCatName] = useState('');
-  const newsBannerFileInputRef = useRef<HTMLInputElement | null>(null);
-  const [editingPostId, setEditingPostId] = useState<string | null>(null);
-  const [editPostAuthor, setEditPostAuthor] = useState('');
-  const [editPostCategoryId, setEditPostCategoryId] = useState('');
-  const [editPostContent, setEditPostContent] = useState('');
-  const [editPostBannerUrl, setEditPostBannerUrl] = useState('');
-  const [editPostPinned, setEditPostPinned] = useState(false);
-
-  // Tab 4: Customer Submissions state
-  const [gistSubFilter, setGistSubFilter] = useState<GistSubmissionFilter>('all');
-  const [addSubOpen, setAddSubOpen] = useState(false);
-  const [newSubAuthor, setNewSubAuthor] = useState('');
-  const [newSubCategory, setNewSubCategory] = useState(
-    campusStore.newsCategories[0]?.name || 'Store News'
-  );
-  const [newSubTitle, setNewSubTitle] = useState('');
-  const [newSubContent, setNewSubContent] = useState('');
-  const [newSubStatus, setNewSubStatus] = useState<GistSubmission['status']>('pending');
-  const [newSubImageUrl, setNewSubImageUrl] = useState('');
-  const [editingSubId, setEditingSubId] = useState<string | null>(null);
-  const [editSubAuthor, setEditSubAuthor] = useState('');
-  const [editSubCategory, setEditSubCategory] = useState('');
-  const [editSubTitle, setEditSubTitle] = useState('');
-  const [editSubContent, setEditSubContent] = useState('');
-  const [editSubStatus, setEditSubStatus] = useState<GistSubmission['status']>('pending');
-  const [editSubImageUrl, setEditSubImageUrl] = useState('');
-
-  // Tab 5: Settings state (Categories, Banners, Legal Policies)
+  // Tab 3: Categories state
   const [newCatName, setNewCatName] = useState('');
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [editingCategoryName, setEditingCategoryName] = useState('');
@@ -296,6 +242,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       !availableCategories.some((c) => c.id === newCategoryId)
     ) {
       setNewCategoryId(availableCategories[0].id);
+    } else if (availableCategories.length === 0 && newCategoryId !== 'other') {
+      setNewCategoryId('other');
     }
   }, [availableCategories, newCategoryId]);
 
@@ -309,15 +257,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       { isAdmin: true }
     );
   }, []);
-
-  useEffect(() => {
-    if (
-      campusStore.newsCategories.length > 0 &&
-      !campusStore.newsCategories.some((c) => c.id === newsCategoryId)
-    ) {
-      setNewsCategoryId(campusStore.newsCategories[0].id);
-    }
-  }, [campusStore.newsCategories, newsCategoryId]);
 
   useEffect(() => {
     const unsubProducts = subscribeAllProductsAdmin(setProducts);
@@ -370,14 +309,21 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     [products]
   );
 
-  const filteredGistSubmissions = useMemo(() => {
-    if (gistSubFilter === 'all') return campusStore.gistSubmissions;
-    return campusStore.gistSubmissions.filter((s) => s.status === gistSubFilter);
-  }, [campusStore.gistSubmissions, gistSubFilter]);
+  const productCountByCategory = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const p of products) {
+      const key = (p.categoryId || 'other').trim().toLowerCase();
+      counts[key] = (counts[key] || 0) + 1;
+    }
+    return counts;
+  }, [products]);
 
-  const pendingGistSubmissionsCount = campusStore.gistSubmissions.filter(
-    (s) => s.status === 'pending'
-  ).length;
+  const uncategorizedProductCount = useMemo(() => {
+    const activeIds = new Set(availableCategories.map((c) => c.id.toLowerCase()));
+    return products.filter(
+      (p) => !activeIds.has((p.categoryId || '').trim().toLowerCase())
+    ).length;
+  }, [products, availableCategories]);
 
   const runAction = async (fn: () => Promise<void>, successMessage: string) => {
     setBusy(true);
@@ -406,7 +352,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     setUploadingProductImage(true);
     setFeedback(null);
     try {
-      const uploadedUrl = await uploadProductImageDirect(file, 'admin');
+      const uploadedUrl = await uploadProductImage(file);
       setNewImageUrl(uploadedUrl);
       const msg = 'Product image uploaded.';
       setFeedback({ type: 'success', text: msg });
@@ -465,8 +411,10 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
     const matchedCategory =
       availableCategories.find((c) => c.id === newCategoryId) ||
-      availableCategories[0] ||
-      DEFAULT_CATEGORIES[0];
+      availableCategories[0] || {
+        id: 'other',
+        name: 'Uncategorized',
+      };
 
     setBusy(true);
     setFeedback(null);
@@ -519,7 +467,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         ? String(product.originalPrice)
         : ''
     );
-    setEditProdCategoryId(product.categoryId || availableCategories[0]?.id || 'phones');
+    const hasActiveMatch = availableCategories.some((c) => c.id === product.categoryId);
+    setEditProdCategoryId(hasActiveMatch ? product.categoryId : 'other');
     setEditProdCondition(product.condition || 'Brand New');
     setEditProdStatus(
       product.availability === 'out_of_stock' || product.stock === 0 ? 'sold' : 'live'
@@ -539,7 +488,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     setUploadingEditProductImage(true);
     setFeedback(null);
     try {
-      const uploadedUrl = await uploadProductImageDirect(file, 'admin');
+      const uploadedUrl = await uploadProductImage(file);
       setEditProdImageUrl(uploadedUrl);
       showToast('Product image uploaded.', 'success');
     } catch (err) {
@@ -596,9 +545,13 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     }
 
     const matchedCategory =
-      availableCategories.find((c) => c.id === editProdCategoryId) ||
-      availableCategories[0] ||
-      DEFAULT_CATEGORIES[0];
+      editProdCategoryId === 'other'
+        ? { id: 'other', name: 'Uncategorized' }
+        : availableCategories.find((c) => c.id === editProdCategoryId) ||
+          availableCategories[0] || {
+            id: 'other',
+            name: 'Uncategorized',
+          };
 
     const isSoldSelection = editProdStatus === 'sold';
     const nextAvailability: ProductAvailability = isSoldSelection
@@ -637,26 +590,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     }, `Updated "${updatedTitle}".`);
   };
 
-  const handleNewsBannerUpload = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      const dataUrl = await compressImageFileToDataUrl(file, 960, 0.78);
-      setNewsBannerUrl(dataUrl);
-      setFeedback({
-        type: 'success',
-        text: `Loaded banner image "${file.name}".`,
-      });
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Unable to process image.',
-      });
-    }
-  };
 
   const handleCustomBannerImageUpload = async (
     e: React.ChangeEvent<HTMLInputElement>
@@ -711,25 +644,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     }
   };
 
-  const startEditPost = (post: CampusGistPost) => {
-    setEditingPostId(post.id);
-    setEditPostAuthor(post.authorDesk);
-    setEditPostCategoryId(post.categoryId);
-    setEditPostContent(post.content);
-    setEditPostBannerUrl(post.bannerImageUrl || '');
-    setEditPostPinned(post.pinnedToTop);
-  };
-
-  const startEditSub = (sub: GistSubmission) => {
-    setEditingSubId(sub.id);
-    setEditSubAuthor(sub.authorName);
-    setEditSubCategory(sub.categoryName);
-    setEditSubTitle(sub.title || '');
-    setEditSubContent(sub.content);
-    setEditSubStatus(sub.status);
-    setEditSubImageUrl(sub.imageUrl || '');
-  };
-
   const startEditBanner = (banner: StoreBanner) => {
     setEditingBannerId(banner.id);
     setEditBannerTitle(banner.title);
@@ -753,13 +667,14 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       label: 'Add New Product',
     },
     {
-      id: 'news-manager',
-      label: 'Store News Manager',
+      id: 'categories',
+      label: 'Categories',
+      badge: availableCategories.length || undefined,
     },
     {
-      id: 'gist-submissions',
-      label: 'Customer Submissions',
-      badge: pendingGistSubmissionsCount || undefined,
+      id: 'banners',
+      label: 'Banners',
+      badge: customBanners.length || undefined,
     },
     {
       id: 'settings',
@@ -770,7 +685,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
       {/* 1. TOP BAR HEADER: Back (left), App Logo/Icon + Title (center), Refresh (right) */}
-      <header className="sticky top-0 z-30 bg-[#15803D] text-white border-b border-emerald-900/40 shadow-xs">
+      <header className="sticky top-0 z-30 bg-[#1E3A8A] text-white border-b border-blue-950/40 shadow-xs">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 grid grid-cols-[auto_1fr_auto] items-center gap-3">
           <button
             type="button"
@@ -819,7 +734,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                 onClick={() => setActiveTab(tab.id)}
                 className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   isActive
-                    ? 'bg-[#16A34A] text-white shadow-xs'
+                    ? 'bg-[#2563EB] text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                 }`}
               >
@@ -829,7 +744,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     className={`px-1.5 py-0.5 rounded-md text-[11px] font-mono font-bold tabular-nums ${
                       isActive
                         ? 'bg-white/20 text-white'
-                        : 'bg-emerald-50 text-[#15803D]'
+                        : 'bg-[#EFF6FF] text-[#1E3A8A]'
                     }`}
                   >
                     {tab.badge}
@@ -845,7 +760,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
             role="status"
             className={`p-4 rounded-xl border text-sm flex items-center justify-between gap-4 ${
               feedback.type === 'success'
-                ? 'bg-emerald-50 border-emerald-200 text-[#15803D]'
+                ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1E3A8A]'
                 : 'bg-rose-50 border-rose-200 text-rose-800'
             }`}
           >
@@ -866,11 +781,11 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         {activeTab === 'all-live-products' && (
           <div className="space-y-5">
             {/* Top Banner: Total Live Products + Add New Product */}
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="rounded-2xl border border-[#BFDBFE] bg-[#EFF6FF] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-0.5">
                 <p className="font-display font-bold text-lg sm:text-xl text-slate-900">
                   Total Live Products:{' '}
-                  <span className="text-[#15803D] font-mono tabular-nums">
+                  <span className="text-[#1E3A8A] font-mono tabular-nums">
                     {liveAvailableCount}
                   </span>
                 </p>
@@ -881,7 +796,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveTab('add-new-product')}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer shrink-0"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer shrink-0"
               >
                 <Plus className="w-4 h-4" />
                 <span>Add New Product</span>
@@ -896,7 +811,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                 value={liveProductSearch}
                 onChange={(e) => setLiveProductSearch(e.target.value)}
                 placeholder="Search by Product Title or Category"
-                className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#16A34A] focus:ring-2 focus:ring-emerald-100"
+                className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE]"
               />
             </div>
 
@@ -943,7 +858,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                 isSold
                                   ? 'bg-rose-100 text-rose-700 border border-rose-200'
                                   : isLiveStatus
-                                  ? 'bg-emerald-100 text-[#15803D] border border-emerald-200'
+                                  ? 'bg-[#DBEAFE] text-[#1E3A8A] border border-[#BFDBFE]'
                                   : 'bg-[#EFF6FF] text-[#1E3A8A] border border-[#BFDBFE]'
                               }`}
                             >
@@ -956,7 +871,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm text-slate-600">
-                            <span className="font-semibold text-[#15803D]">
+                            <span className="font-semibold text-[#2563EB]">
                               {p.categoryName || 'General'}
                             </span>
                             <span className="text-slate-300" aria-hidden="true">
@@ -984,7 +899,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                           </div>
 
                           <div className="flex flex-wrap items-baseline gap-2 pt-0.5">
-                            <p className="font-mono font-bold text-base sm:text-lg text-[#15803D] tabular-nums">
+                            <p className="font-mono font-bold text-base sm:text-lg text-[#1E3A8A] tabular-nums">
                               {formatPrice(p.price, p.currency)}
                             </p>
                             {typeof p.originalPrice === 'number' &&
@@ -1011,7 +926,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                           onClick={() => openEditProductModal(p)}
                           className="inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
                         >
-                          <Pencil className="w-4 h-4 shrink-0 text-[#15803D]" />
+                          <Pencil className="w-4 h-4 shrink-0 text-[#2563EB]" />
                           <span>Edit</span>
                         </button>
 
@@ -1043,8 +958,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                           }
                           className={`inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
                             isSold
-                              ? 'bg-[#16A34A] hover:bg-[#15803D] text-white'
-                              : 'bg-[#15803D] hover:bg-emerald-900 text-white'
+                              ? 'bg-[#2563EB] hover:bg-[#1E3A8A] text-white'
+                              : 'bg-[#1E3A8A] hover:bg-[#0F172A] text-white'
                           }`}
                         >
                           <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -1180,6 +1095,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                             {cat.name}
                           </option>
                         ))}
+                        {(editProdCategoryId === 'other' || availableCategories.length === 0) && (
+                          <option value="other">Uncategorized</option>
+                        )}
                       </select>
                     </div>
 
@@ -1340,7 +1258,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-7 space-y-5 shadow-2xs"
             >
               <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100">
-                <Package className="w-5 h-5 text-[#15803D]" />
+                <Package className="w-5 h-5 text-[#2563EB]" />
                 <div>
                   <h2 className="font-display font-bold text-lg text-slate-900">
                     Add New Product
@@ -1366,7 +1284,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   placeholder="e.g., Apple MacBook Air M2 256GB"
                   required
                   maxLength={140}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#16A34A] focus:ring-2 focus:ring-emerald-100"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE]"
                 />
               </div>
 
@@ -1387,7 +1305,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     onChange={(e) => setNewPrice(e.target.value)}
                     placeholder="e.g., 45000"
                     required
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono text-slate-900 focus:outline-none focus:border-[#16A34A] focus:ring-2 focus:ring-emerald-100"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono text-slate-900 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE]"
                   />
                 </div>
 
@@ -1406,7 +1324,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     value={newOriginalPrice}
                     onChange={(e) => setNewOriginalPrice(e.target.value)}
                     placeholder="e.g., 60000 (triggers SALE badge)"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono text-slate-900 focus:outline-none focus:border-[#16A34A] focus:ring-2 focus:ring-emerald-100"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono text-slate-900 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE]"
                   />
                 </div>
               </div>
@@ -1423,13 +1341,17 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     id="admin-new-product-category"
                     value={newCategoryId}
                     onChange={(e) => setNewCategoryId(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#16A34A]"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#2563EB]"
                   >
-                    {availableCategories.map((cat) => (
-                      <option key={cat.id} value={cat.id}>
-                        {cat.name}
-                      </option>
-                    ))}
+                    {availableCategories.length > 0 ? (
+                      availableCategories.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.name}
+                        </option>
+                      ))
+                    ) : (
+                      <option value="other">Uncategorized</option>
+                    )}
                   </select>
                 </div>
 
@@ -1446,7 +1368,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     onChange={(e) =>
                       setNewCondition(e.target.value as ProductCondition)
                     }
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#16A34A]"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#2563EB]"
                   >
                     {CONDITION_OPTIONS.map((cond) => (
                       <option key={cond} value={cond}>
@@ -1473,7 +1395,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   required
                   minLength={10}
                   maxLength={4000}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#16A34A] focus:ring-2 focus:ring-emerald-100"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE]"
                 />
               </div>
 
@@ -1500,9 +1422,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 text-xs font-semibold text-slate-700 cursor-pointer shrink-0"
                   >
                     {uploadingProductImage ? (
-                      <Loader2 className="w-4 h-4 animate-spin text-[#15803D]" />
+                      <Loader2 className="w-4 h-4 animate-spin text-[#2563EB]" />
                     ) : (
-                      <Upload className="w-4 h-4 text-[#15803D]" />
+                      <Upload className="w-4 h-4 text-[#2563EB]" />
                     )}
                     <span>
                       {uploadingProductImage ? 'Uploading...' : 'Upload Image'}
@@ -1514,7 +1436,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     value={newImageUrl}
                     onChange={(e) => setNewImageUrl(e.target.value)}
                     placeholder="Or paste product image URL (https://...)"
-                    className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#16A34A]"
+                    className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#2563EB]"
                   />
                 </div>
 
@@ -1538,7 +1460,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-4 flex items-center gap-2.5 text-xs text-slate-500">
                     <ImageIcon className="w-4 h-4 text-slate-400 shrink-0" />
                     <span>
-                      Select 1 product photo to upload directly to Firebase Storage or paste an image URL.
+                      Select 1 product photo to upload or paste an image URL.
                     </span>
                   </div>
                 )}
@@ -1548,7 +1470,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                 <button
                   type="submit"
                   disabled={busy || uploadingProductImage}
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#16A34A] hover:bg-[#15803D] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>{busy ? 'Publishing...' : 'Publish Live Product'}</span>
@@ -1559,992 +1481,65 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         )}
 
         {/* ================================================================ */}
-        {/* TAB 3: CAMPUS GIST & NEWS MANAGER                                */}
+        {/* TAB 3: CATEGORIES (REAL-TIME FIRESTORE SYNC)                     */}
         {/* ================================================================ */}
-        {activeTab === 'news-manager' && (
+        {activeTab === 'categories' && (
           <div className="space-y-6 max-w-4xl">
-            {/* Create News Post Form */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!newsContent.trim()) return;
-                const matchedCat = campusStore.newsCategories.find(
-                  (c) => c.id === newsCategoryId
-                );
-                runAction(async () => {
-                    await publishCampusGistPost({
-                      authorDesk: newsAuthorDesk,
-                      content: newsContent,
-                      categoryId: matchedCat?.id || newsCategoryId,
-                      categoryName: matchedCat?.name || 'Store News',
-                      bannerImageUrl: newsBannerUrl,
-                      pinnedToTop: newsPinToTop,
-                    });
-                    setNewsContent('');
-                    setNewsBannerUrl('');
-                    setNewsPinToTop(false);
-                  }, 'Published Store News post.');
-                }}
-                className="rounded-2xl border border-slate-200 bg-white p-6 space-y-5 shadow-2xs"
-              >
-                <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100">
-                  <Newspaper className="w-5 h-5 text-[#15803D]" />
+            <section className="rounded-2xl border border-slate-200 bg-white p-6 space-y-5 shadow-2xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                <div className="flex items-start gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-[#EFF6FF] border border-[#DBEAFE] text-[#2563EB] flex items-center justify-center shrink-0">
+                    <Tag className="w-5 h-5" />
+                  </div>
                   <div>
-                    <h2 className="font-display font-bold text-lg text-slate-900">
-                      Create Store News Post
+                    <h2 className="font-display font-bold text-lg text-[#0F172A]">
+                      Manage Categories ({availableCategories.length})
                     </h2>
                     <p className="text-xs text-slate-500">
-                      Publish announcements, store highlights, or pinned updates for customers.
+                      Add, rename, or delete store categories. Changes sync to the Buyer App in real time, and deleting a category keeps its products under All Items &amp; Uncategorized.
                     </p>
                   </div>
                 </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label
-                      htmlFor="news-author-desk"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
-                    >
-                      Author / Desk *
-                    </label>
-                    <input
-                      id="news-author-desk"
-                      type="text"
-                      value={newsAuthorDesk}
-                      onChange={(e) => setNewsAuthorDesk(e.target.value)}
-                      placeholder="e.g. Store Editorial Desk"
-                      required
-                      maxLength={100}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="news-category-select"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
-                    >
-                      Category *
-                    </label>
-                    <select
-                      id="news-category-select"
-                      value={newsCategoryId}
-                      onChange={(e) => setNewsCategoryId(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm"
-                    >
-                      {campusStore.newsCategories.map((cat) => (
-                        <option key={cat.id} value={cat.id}>
-                          {cat.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="news-article-content"
-                    className="block text-xs font-semibold text-slate-700 mb-1.5"
-                  >
-                    Article Content *
-                  </label>
-                  <textarea
-                    id="news-article-content"
-                    rows={5}
-                    value={newsContent}
-                    onChange={(e) => setNewsContent(e.target.value)}
-                    placeholder="Write a store news article, promotion, or customer announcement..."
-                    required
-                    maxLength={5000}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
-                  />
-                </div>
-
-              <div className="space-y-2">
-                <label className="block text-xs font-semibold text-slate-700">
-                  Optional Banner Image
-                </label>
-                <div className="flex flex-col sm:flex-row gap-2.5">
-                  <input
-                    ref={newsBannerFileInputRef}
-                    type="file"
-                    accept="image/*"
-                    onChange={handleNewsBannerUpload}
-                    className="hidden"
-                  />
+                {availableCategories.length === 0 && (
                   <button
                     type="button"
-                    onClick={() => newsBannerFileInputRef.current?.click()}
-                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer shrink-0"
-                  >
-                    <Upload className="w-4 h-4 text-[#15803D]" />
-                    <span>Upload Image</span>
-                  </button>
-                  <input
-                    type="text"
-                    value={newsBannerUrl}
-                    onChange={(e) => setNewsBannerUrl(e.target.value)}
-                    placeholder="Or paste banner image URL (https://...)"
-                    className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
-                  />
-                </div>
-                {newsBannerUrl && (
-                  <div className="relative rounded-xl border border-slate-200 overflow-hidden bg-slate-50 max-w-sm">
-                    <img
-                      src={newsBannerUrl}
-                      alt="Banner preview"
-                      className="w-full h-36 object-cover"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setNewsBannerUrl('')}
-                      className="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-slate-900/75 text-white text-[11px] font-semibold cursor-pointer"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t border-slate-100">
-                <label className="inline-flex items-center gap-2.5 text-sm font-medium text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={newsPinToTop}
-                    onChange={(e) => setNewsPinToTop(e.target.checked)}
-                    className="w-4 h-4 rounded border-slate-300 text-[#16A34A] focus:ring-[#16A34A]"
-                  />
-                  <span>Pin to Top</span>
-                </label>
-
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-sm font-semibold transition-colors cursor-pointer"
-                >
-                  <Check className="w-4 h-4" />
-                  <span>Publish Post</span>
-                </button>
-              </div>
-            </form>
-
-            {/* Manage News Categories Section */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-2xs">
-              <h2 className="font-display font-bold text-base sm:text-lg text-slate-900">
-                Manage News Categories
-              </h2>
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!newNewsCatName.trim()) return;
-                  runAction(async () => {
-                    await upsertNewsCategory({ name: newNewsCatName });
-                    setNewNewsCatName('');
-                  }, `Added news category "${newNewsCatName.trim()}".`);
-                }}
-                className="flex flex-col sm:flex-row gap-2.5"
-              >
-                <input
-                  type="text"
-                  value={newNewsCatName}
-                  onChange={(e) => setNewNewsCatName(e.target.value)}
-                  placeholder="Enter news category name..."
-                  maxLength={60}
-                  className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
-                />
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-sm font-semibold cursor-pointer shrink-0"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Add</span>
-                </button>
-              </form>
-
-              <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl">
-                {campusStore.newsCategories.map((cat) => {
-                  const isEditing = editingNewsCatId === cat.id;
-                  return (
-                    <div
-                      key={cat.id}
-                      className="px-4 py-3 flex items-center justify-between gap-3 text-sm"
-                    >
-                      {isEditing ? (
-                        <div className="flex items-center gap-2 flex-1">
-                          <input
-                            type="text"
-                            value={editingNewsCatName}
-                            onChange={(e) => setEditingNewsCatName(e.target.value)}
-                            maxLength={60}
-                            className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 text-sm"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              runAction(async () => {
-                                await upsertNewsCategory({
-                                  id: cat.id,
-                                  name: editingNewsCatName,
-                                });
-                                setEditingNewsCatId(null);
-                              }, `Updated news category "${editingNewsCatName.trim()}".`)
-                            }
-                            className="px-3 py-1.5 rounded-lg bg-[#16A34A] text-white text-xs font-semibold cursor-pointer"
-                          >
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingNewsCatId(null)}
-                            className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-xs font-semibold cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <>
-                          <span className="font-medium text-slate-800">
-                            {cat.name}
-                          </span>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingNewsCatId(cat.id);
-                                setEditingNewsCatName(cat.name);
-                              }}
-                              aria-label={`Edit ${cat.name}`}
-                              className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-[#15803D] cursor-pointer"
-                            >
-                              <Pencil className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                runAction(
-                                  () => deleteNewsCategory(cat.id),
-                                  `Deleted news category "${cat.name}".`
-                                )
-                              }
-                              aria-label={`Delete ${cat.name}`}
-                              className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* Published Posts List */}
-            <section className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
-              <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-                <h2 className="font-display font-bold text-base text-slate-900">
-                  Published Store News ({campusStore.gistPosts.length})
-                </h2>
-              </div>
-              {campusStore.gistPosts.length === 0 ? (
-                <p className="p-8 text-center text-sm text-slate-500">
-                  No Store News posts published yet. Use the form above to publish your first update.
-                </p>
-              ) : (
-                <div className="divide-y divide-slate-100">
-                  {campusStore.gistPosts.map((post) => {
-                    const isEditingPost = editingPostId === post.id;
-                    return (
-                      <article key={post.id} className="p-5 space-y-3">
-                        {isEditingPost ? (
-                          <div className="space-y-3">
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              <input
-                                type="text"
-                                value={editPostAuthor}
-                                onChange={(e) => setEditPostAuthor(e.target.value)}
-                                placeholder="Author / Desk"
-                                maxLength={100}
-                                className="px-3 py-2 rounded-xl border border-slate-200 text-sm"
-                              />
-                              <select
-                                value={editPostCategoryId}
-                                onChange={(e) => setEditPostCategoryId(e.target.value)}
-                                className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm"
-                              >
-                                {campusStore.newsCategories.map((cat) => (
-                                  <option key={cat.id} value={cat.id}>
-                                    {cat.name}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                            <textarea
-                              rows={4}
-                              value={editPostContent}
-                              onChange={(e) => setEditPostContent(e.target.value)}
-                              maxLength={5000}
-                              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-                            />
-                            <input
-                              type="text"
-                              value={editPostBannerUrl}
-                              onChange={(e) => setEditPostBannerUrl(e.target.value)}
-                              placeholder="Optional banner image URL (https://...)"
-                              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-                            />
-                            <div className="flex flex-wrap items-center justify-between gap-3">
-                              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={editPostPinned}
-                                  onChange={(e) => setEditPostPinned(e.target.checked)}
-                                  className="w-4 h-4 rounded border-slate-300 text-[#16A34A]"
-                                />
-                                <span>Pin to Top</span>
-                              </label>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingPostId(null)}
-                                  className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
-                                >
-                                  Cancel
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => {
-                                    const matchedCat = campusStore.newsCategories.find(
-                                      (c) => c.id === editPostCategoryId
-                                    );
-                                    runAction(async () => {
-                                      await updateCampusGistPost(post.id, {
-                                        authorDesk: editPostAuthor,
-                                        categoryId: matchedCat?.id || editPostCategoryId,
-                                        categoryName: matchedCat?.name || post.categoryName,
-                                        content: editPostContent,
-                                        bannerImageUrl: editPostBannerUrl,
-                                        pinnedToTop: editPostPinned,
-                                      });
-                                      setEditingPostId(null);
-                                    }, 'Updated Store News post.');
-                                  }}
-                                  className="px-3.5 py-1.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold cursor-pointer"
-                                >
-                                  Save Changes
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-2 text-xs">
-                                <span className="font-bold text-slate-900">
-                                  {post.authorDesk}
-                                </span>
-                                <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-[#15803D] font-semibold">
-                                  {post.categoryName}
-                                </span>
-                                {post.pinnedToTop && (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#16A34A] text-white font-semibold">
-                                    <Pin className="w-3 h-3" />
-                                    Pinned
-                                  </span>
-                                )}
-                                <span className="text-slate-400">
-                                  {formatTimestamp(post.createdAt)}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => startEditPost(post)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                                >
-                                  <Pencil className="w-3.5 h-3.5" />
-                                  <span>Edit</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    runAction(
-                                      () =>
-                                        togglePinCampusGistPost(
-                                          post.id,
-                                          !post.pinnedToTop
-                                        ),
-                                      post.pinnedToTop
-                                        ? 'Unpinned post.'
-                                        : 'Pinned post to top.'
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                                >
-                                  <Pin className="w-3.5 h-3.5" />
-                                  <span>{post.pinnedToTop ? 'Unpin' : 'Pin'}</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    runAction(
-                                      () => deleteCampusGistPost(post.id),
-                                      'Deleted Store News post.'
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 text-xs font-semibold text-rose-600 hover:bg-rose-50 cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  <span>Delete</span>
-                                </button>
-                              </div>
-                            </div>
-                            {post.bannerImageUrl && (
-                              <img
-                                src={post.bannerImageUrl}
-                                alt={post.authorDesk}
-                                className="w-full max-h-56 object-cover rounded-xl border border-slate-200"
-                              />
-                            )}
-                            <p className="text-sm text-slate-700 whitespace-pre-line leading-relaxed">
-                              {post.content}
-                            </p>
-                          </>
-                        )}
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          </div>
-        )}
-
-        {/* ================================================================ */}
-        {/* TAB 4: CUSTOMER SUBMISSIONS                                      */}
-        {/* ================================================================ */}
-        {activeTab === 'gist-submissions' && (
-          <div className="space-y-5 max-w-4xl">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="font-display font-bold text-lg text-slate-900">
-                  Customer Submissions ({campusStore.gistSubmissions.length})
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Review, create, edit, or publish customer stories and feedback to the Store News feed.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setAddSubOpen((prev) => !prev)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Submission</span>
-                </button>
-                <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-xl">
-                  {(['all', 'pending', 'approved', 'rejected'] as const).map((status) => (
-                    <button
-                      key={status}
-                      type="button"
-                      onClick={() => setGistSubFilter(status)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize cursor-pointer ${
-                        gistSubFilter === status
-                          ? 'bg-[#16A34A] text-white'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      {status === 'pending'
-                        ? `Pending (${pendingGistSubmissionsCount})`
-                        : status}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {addSubOpen && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!newSubContent.trim()) return;
-                  runAction(async () => {
-                    await createGistSubmission({
-                      authorName: newSubAuthor.trim() || 'ONE STOP SHOP Customer',
-                      categoryName: newSubCategory,
-                      title: newSubTitle.trim(),
-                      content: newSubContent.trim(),
-                      imageUrl: newSubImageUrl.trim(),
-                      status: newSubStatus,
-                    });
-                    setNewSubAuthor('');
-                    setNewSubTitle('');
-                    setNewSubContent('');
-                    setNewSubImageUrl('');
-                    setNewSubStatus('pending');
-                    setAddSubOpen(false);
-                  }, 'Added customer submission.');
-                }}
-                className="rounded-2xl border border-emerald-200 bg-white p-5 space-y-4 shadow-2xs"
-              >
-                <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                  <h3 className="font-display font-bold text-base text-slate-900">
-                    New Customer Submission
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setAddSubOpen(false)}
-                    className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <input
-                    type="text"
-                    value={newSubAuthor}
-                    onChange={(e) => setNewSubAuthor(e.target.value)}
-                    placeholder="Customer Name *"
-                    required
-                    maxLength={100}
-                    className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
-                  />
-                  <select
-                    value={newSubCategory}
-                    onChange={(e) => setNewSubCategory(e.target.value)}
-                    className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm"
-                  >
-                    {campusStore.newsCategories.map((cat) => (
-                      <option key={cat.id} value={cat.name}>
-                        {cat.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={newSubStatus}
-                    onChange={(e) =>
-                      setNewSubStatus(e.target.value as GistSubmission['status'])
-                    }
-                    className="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm"
-                  >
-                    <option value="pending">Pending</option>
-                    <option value="approved">Approved</option>
-                    <option value="rejected">Rejected</option>
-                  </select>
-                </div>
-
-                <input
-                  type="text"
-                  value={newSubTitle}
-                  onChange={(e) => setNewSubTitle(e.target.value)}
-                  placeholder="Headline / Title (optional)"
-                  maxLength={140}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
-                />
-
-                <textarea
-                  rows={3}
-                  value={newSubContent}
-                  onChange={(e) => setNewSubContent(e.target.value)}
-                  placeholder="Submission content *"
-                  required
-                  maxLength={3000}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
-                />
-
-                <input
-                  type="text"
-                  value={newSubImageUrl}
-                  onChange={(e) => setNewSubImageUrl(e.target.value)}
-                  placeholder="Optional image URL (https://...)"
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
-                />
-
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setAddSubOpen(false)}
-                    className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
                     disabled={busy}
-                    className="px-5 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold cursor-pointer"
+                    onClick={() =>
+                      runAction(
+                        () => adminSeedDefaultCategories(),
+                        'Restored default store categories.'
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1E3A8A] border border-[#BFDBFE] text-xs font-semibold cursor-pointer shrink-0"
                   >
-                    Save Submission
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Restore Defaults</span>
                   </button>
-                </div>
-              </form>
-            )}
-
-            {filteredGistSubmissions.length === 0 ? (
-              <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center space-y-2">
-                <MessageSquare className="w-10 h-10 text-slate-300 mx-auto" />
-                <p className="text-sm font-medium text-slate-700">
-                  No submissions in this filter yet.
-                </p>
-                <p className="text-xs text-slate-500">
-                  Submitted customer feedback and stories awaiting approval will appear here.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {filteredGistSubmissions.map((sub) => {
-                  const isEditingSub = editingSubId === sub.id;
-                  return (
-                    <article
-                      key={sub.id}
-                      className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3"
-                    >
-                      {isEditingSub ? (
-                        <div className="space-y-3">
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                            <input
-                              type="text"
-                              value={editSubAuthor}
-                              onChange={(e) => setEditSubAuthor(e.target.value)}
-                              placeholder="Customer Name"
-                              maxLength={100}
-                              className="px-3 py-2 rounded-xl border border-slate-200 text-sm"
-                            />
-                            <select
-                              value={editSubCategory}
-                              onChange={(e) => setEditSubCategory(e.target.value)}
-                              className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm"
-                            >
-                              {campusStore.newsCategories.map((cat) => (
-                                <option key={cat.id} value={cat.name}>
-                                  {cat.name}
-                                </option>
-                              ))}
-                            </select>
-                            <select
-                              value={editSubStatus}
-                              onChange={(e) =>
-                                setEditSubStatus(
-                                  e.target.value as GistSubmission['status']
-                                )
-                              }
-                              className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm"
-                            >
-                              <option value="pending">Pending</option>
-                              <option value="approved">Approved</option>
-                              <option value="rejected">Rejected</option>
-                            </select>
-                          </div>
-                          <input
-                            type="text"
-                            value={editSubTitle}
-                            onChange={(e) => setEditSubTitle(e.target.value)}
-                            placeholder="Title"
-                            maxLength={140}
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-                          />
-                          <textarea
-                            rows={3}
-                            value={editSubContent}
-                            onChange={(e) => setEditSubContent(e.target.value)}
-                            maxLength={3000}
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-                          />
-                          <input
-                            type="text"
-                            value={editSubImageUrl}
-                            onChange={(e) => setEditSubImageUrl(e.target.value)}
-                            placeholder="Image URL (optional)"
-                            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
-                          />
-                          <div className="flex justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setEditingSubId(null)}
-                              className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 cursor-pointer"
-                            >
-                              Cancel
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                runAction(async () => {
-                                  await updateGistSubmission(sub.id, {
-                                    authorName: editSubAuthor,
-                                    categoryName: editSubCategory,
-                                    title: editSubTitle,
-                                    content: editSubContent,
-                                    status: editSubStatus,
-                                    imageUrl: editSubImageUrl,
-                                  });
-                                  setEditingSubId(null);
-                                }, 'Updated customer submission.')
-                              }
-                              className="px-3.5 py-1.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold cursor-pointer"
-                            >
-                              Save Changes
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-bold text-slate-900">
-                                {sub.authorName}
-                              </span>
-                              <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-[#15803D] font-semibold">
-                                {sub.categoryName}
-                              </span>
-                              <span className="text-slate-400">
-                                {formatTimestamp(sub.createdAt)}
-                              </span>
-                            </div>
-                            <span
-                              className={`px-2.5 py-0.5 rounded-md font-bold uppercase ${
-                                sub.status === 'approved'
-                                  ? 'bg-emerald-100 text-[#15803D]'
-                                  : sub.status === 'rejected'
-                                  ? 'bg-rose-100 text-rose-700'
-                                  : 'bg-[#EFF6FF] text-[#1E3A8A]'
-                              }`}
-                            >
-                              {sub.status}
-                            </span>
-                          </div>
-
-                          {sub.title && (
-                            <h3 className="font-display font-bold text-base text-slate-900">
-                              {sub.title}
-                            </h3>
-                          )}
-
-                          <p className="text-sm text-slate-700 whitespace-pre-line leading-relaxed">
-                            {sub.content}
-                          </p>
-
-                          {sub.imageUrl && (
-                            <img
-                              src={sub.imageUrl}
-                              alt={sub.title || sub.authorName}
-                              className="w-full max-h-56 object-cover rounded-xl border border-slate-200"
-                            />
-                          )}
-
-                          <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => startEditSub(sub)}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold cursor-pointer"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                              <span>Edit</span>
-                            </button>
-                            {sub.status === 'pending' && (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    runAction(
-                                      () => moderateGistSubmission(sub.id, 'approved'),
-                                      'Approved submission and published to Store News.'
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold cursor-pointer"
-                                >
-                                  <CheckCircle2 className="w-3.5 h-3.5" />
-                                  <span>Approve &amp; Publish</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    runAction(
-                                      () => moderateGistSubmission(sub.id, 'rejected'),
-                                      'Rejected submission.'
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold cursor-pointer"
-                                >
-                                  <X className="w-3.5 h-3.5" />
-                                  <span>Reject</span>
-                                </button>
-                              </>
-                            )}
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                runAction(
-                                  () => moderateGistSubmission(sub.id, 'delete'),
-                                  'Deleted submission.'
-                                )
-                              }
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>Delete</span>
-                            </button>
-                          </div>
-                        </>
-                      )}
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ================================================================ */}
-        {/* TAB 5: SETTINGS (Categories, Banners, Legal Policies, Lock)      */}
-        {/* ================================================================ */}
-        {activeTab === 'settings' && (
-          <div className="space-y-6 max-w-4xl">
-            {/* SECTION 0: STORE CONTACT / WHATSAPP SETTINGS */}
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (savingStoreWhatsapp || busy) return;
-                setStoreWhatsappFeedback(null);
-
-                const trimmed = storeWhatsappInput.trim();
-                const validation = validateAndNormalizeWhatsApp(trimmed);
-                if (!validation.valid || !/^[0-9]{7,15}$/.test(validation.normalized)) {
-                  const errMsg =
-                    validation.error ||
-                    "Enter a valid WhatsApp number in international format without '+' (e.g., 2348012345678).";
-                  setStoreWhatsappFeedback({ type: 'error', text: errMsg });
-                  showToast(errMsg, 'error');
-                  return;
-                }
-
-                setSavingStoreWhatsapp(true);
-                try {
-                  const res = await adminUpdateStoreWhatsAppNumber(
-                    validation.normalized
-                  );
-                  setActiveStoreWhatsapp(res.whatsappNumber);
-                  setStoreWhatsappInput(res.whatsappNumber);
-                  const successMsg = `Store WhatsApp number saved successfully! Customers will contact ${res.whatsappNumber}.`;
-                  setStoreWhatsappFeedback({ type: 'success', text: successMsg });
-                  showToast(successMsg, 'success');
-                } catch (err) {
-                  const errMsg =
-                    err instanceof Error
-                      ? err.message
-                      : 'Unable to save store WhatsApp number.';
-                  setStoreWhatsappFeedback({ type: 'error', text: errMsg });
-                  showToast(errMsg, 'error');
-                } finally {
-                  setSavingStoreWhatsapp(false);
-                }
-              }}
-              className="rounded-2xl border border-slate-200 bg-white p-6 space-y-5 shadow-2xs"
-            >
-              <div className="flex items-start gap-3 pb-3 border-b border-slate-100">
-                <div className="w-9 h-9 rounded-xl bg-[#EFF6FF] border border-[#DBEAFE] text-[#2563EB] flex items-center justify-center shrink-0">
-                  <Phone className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="font-display font-bold text-lg text-[#0F172A]">
-                    Store Contact / WhatsApp Settings
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Set the global WhatsApp number used on every Product Detail page for Chat and Call buttons.
-                  </p>
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="admin-store-whatsapp-number"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
-                >
-                  WhatsApp Number
-                </label>
-                <input
-                  id="admin-store-whatsapp-number"
-                  type="tel"
-                  inputMode="numeric"
-                  value={storeWhatsappInput}
-                  onChange={(e) => {
-                    setStoreWhatsappInput(e.target.value);
-                    if (storeWhatsappFeedback) setStoreWhatsappFeedback(null);
-                  }}
-                  disabled={savingStoreWhatsapp}
-                  placeholder="e.g., 2348012345678"
-                  maxLength={20}
-                  required
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-mono text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE]"
-                />
-                <p className="text-[11px] text-slate-500 mt-1.5">
-                  Enter in international format without the &quot;+&quot; sign (e.g., <span className="font-mono font-semibold text-slate-700">2348012345678</span>). Current active number: <span className="font-mono font-semibold text-[#1E3A8A]">{activeStoreWhatsapp}</span>
-                </p>
-              </div>
-
-              {storeWhatsappFeedback && (
-                <div
-                  role="alert"
-                  className={`p-3.5 rounded-xl border text-xs font-medium ${
-                    storeWhatsappFeedback.type === 'success'
-                      ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1E3A8A]'
-                      : 'bg-rose-50 border-rose-200 text-rose-800'
-                  }`}
-                >
-                  {storeWhatsappFeedback.text}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={savingStoreWhatsapp || busy}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
-              >
-                <Check className="w-4 h-4" />
-                <span>
-                  {savingStoreWhatsapp ? 'Saving Number...' : 'Save Number'}
-                </span>
-              </button>
-            </form>
-
-            {/* SECTION 1: MANAGE CATEGORIES */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-2xs">
-              <div>
-                <h2 className="font-display font-bold text-lg text-slate-900">
-                  Manage Categories
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Add, edit, or remove store product categories.
-                </p>
+                )}
               </div>
 
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  if (!newCatName.trim()) return;
-                  await runAction(
-                    () =>
-                      adminUpsertCategory(
-                        {
-                          name: newCatName.trim(),
-                          iconName: 'Package',
-                          sortOrder: categories.length + 1,
-                          isActive: true,
-                        },
-                        false
-                      ),
-                    `Added category "${newCatName.trim()}".`
-                  );
-                  setNewCatName('');
+                  const trimmedName = newCatName.trim();
+                  if (trimmedName.length < 2) {
+                    const msg = 'Category name must be at least 2 characters.';
+                    setFeedback({ type: 'error', text: msg });
+                    showToast(msg, 'error');
+                    return;
+                  }
+                  await runAction(async () => {
+                    await adminUpsertCategory(
+                      {
+                        name: trimmedName,
+                        iconName: 'Package',
+                        sortOrder: availableCategories.length + 1,
+                        isActive: true,
+                      },
+                      false
+                    );
+                    setNewCatName('');
+                  }, `Added category "${trimmedName}".`);
                 }}
                 className="flex flex-col sm:flex-row gap-2.5"
               >
@@ -2554,47 +1549,77 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   onChange={(e) => setNewCatName(e.target.value)}
                   placeholder="Enter new category name..."
                   maxLength={80}
+                  minLength={2}
                   required
-                  className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                  className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-[#0F172A] focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE]"
                 />
                 <button
                   type="submit"
                   disabled={busy}
-                  className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-sm font-semibold cursor-pointer shrink-0"
+                  className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] disabled:opacity-60 text-white text-sm font-semibold cursor-pointer shrink-0"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Add</span>
+                  <span>Add Category</span>
                 </button>
               </form>
 
-              <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl">
-                {categories.map((cat) => {
-                  const isEditing = editingCategoryId === cat.id;
-                  return (
-                    <div
-                      key={cat.id}
-                      className="px-4 py-3 flex items-center justify-between gap-3 text-sm"
-                    >
-                      {isEditing ? (
-                        <div className="flex items-center gap-2 flex-1">
-                          <input
-                            type="text"
-                            value={editingCategoryName}
-                            onChange={(e) => setEditingCategoryName(e.target.value)}
-                            maxLength={80}
-                            className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 text-sm"
-                          />
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={async () => {
-                              if (!editingCategoryName.trim()) return;
-                              await runAction(
-                                () =>
-                                  adminUpsertCategory(
+              {uncategorizedProductCount > 0 && (
+                <div className="p-3.5 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] text-xs text-[#1E3A8A] flex items-center justify-between gap-3">
+                  <span>
+                    <strong>{uncategorizedProductCount}</strong>{' '}
+                    {uncategorizedProductCount === 1 ? 'product is' : 'products are'} currently in{' '}
+                    <strong>Uncategorized</strong> and still visible to buyers under All Items.
+                  </span>
+                </div>
+              )}
+
+              {availableCategories.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-8 text-center space-y-2">
+                  <Tag className="w-8 h-8 text-slate-300 mx-auto" />
+                  <p className="text-sm font-semibold text-slate-700">
+                    No categories configured
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Add a new category above or click Restore Defaults. Existing products remain safe under All Items.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                  {availableCategories.map((cat) => {
+                    const isEditing = editingCategoryId === cat.id;
+                    const prodCount =
+                      productCountByCategory[cat.id.toLowerCase()] || 0;
+                    return (
+                      <div
+                        key={cat.id}
+                        className="px-4 py-3.5 flex items-center justify-between gap-3 text-sm bg-white"
+                      >
+                        {isEditing ? (
+                          <div className="flex items-center gap-2 flex-1">
+                            <input
+                              type="text"
+                              value={editingCategoryName}
+                              onChange={(e) => setEditingCategoryName(e.target.value)}
+                              maxLength={80}
+                              className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-[#2563EB]"
+                            />
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={async () => {
+                                const trimmed = editingCategoryName.trim();
+                                if (trimmed.length < 2) {
+                                  showToast(
+                                    'Category name must be at least 2 characters.',
+                                    'error'
+                                  );
+                                  return;
+                                }
+                                await runAction(async () => {
+                                  await adminUpsertCategory(
                                     {
                                       id: cat.id,
-                                      name: editingCategoryName.trim(),
+                                      name: trimmed,
                                       iconName: cat.iconName,
                                       imageUrl: cat.imageUrl || '',
                                       description: cat.description,
@@ -2602,83 +1627,104 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                       isActive: cat.isActive,
                                     },
                                     true
-                                  ),
-                                `Updated category "${editingCategoryName.trim()}".`
-                              );
-                              setEditingCategoryId(null);
-                            }}
-                            className="px-3 py-1.5 rounded-lg bg-[#16A34A] text-white text-xs font-semibold cursor-pointer"
-                          >
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingCategoryId(null)}
-                            className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-xs font-semibold cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="flex items-center gap-3 min-w-0">
-                            {cat.imageUrl && (
-                              <div className="w-8 h-8 rounded-lg overflow-hidden border border-slate-200 shrink-0">
-                                <ProductImage
-                                  src={cat.imageUrl}
-                                  alt={cat.name}
-                                  className="w-full h-full object-cover"
-                                />
-                              </div>
-                            )}
-                            <span className="font-medium text-slate-900 truncate">
-                              {cat.name}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingCategoryId(cat.id);
-                                setEditingCategoryName(cat.name);
+                                  );
+                                  setEditingCategoryId(null);
+                                }, `Updated category "${trimmed}".`);
                               }}
-                              aria-label={`Edit ${cat.name}`}
-                              className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-[#15803D] cursor-pointer"
+                              className="px-3.5 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1E3A8A] text-white text-xs font-semibold cursor-pointer"
                             >
-                              <Pencil className="w-4 h-4" />
+                              Save
                             </button>
                             <button
                               type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                runAction(
-                                  () => adminDeleteCategory(cat.id, cat.name),
-                                  `Deleted category "${cat.name}".`
-                                )
-                              }
-                              aria-label={`Delete ${cat.name}`}
-                              className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                              onClick={() => setEditingCategoryId(null)}
+                              className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-xs font-semibold cursor-pointer"
                             >
-                              <Trash2 className="w-4 h-4" />
+                              Cancel
                             </button>
                           </div>
-                        </>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+                        ) : (
+                          <>
+                            <div className="flex items-center gap-3 min-w-0">
+                              {cat.imageUrl ? (
+                                <div className="w-9 h-9 rounded-lg overflow-hidden border border-slate-200 shrink-0">
+                                  <ProductImage
+                                    src={cat.imageUrl}
+                                    alt={cat.name}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </div>
+                              ) : (
+                                <div className="w-9 h-9 rounded-lg bg-[#EFF6FF] border border-[#DBEAFE] text-[#2563EB] flex items-center justify-center shrink-0">
+                                  <Tag className="w-4 h-4" />
+                                </div>
+                              )}
+                              <div className="min-w-0">
+                                <p className="font-semibold text-slate-900 truncate">
+                                  {cat.name}
+                                </p>
+                                <p className="text-[11px] text-slate-500 tabular-nums">
+                                  {prodCount} {prodCount === 1 ? 'product' : 'products'}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => {
+                                  setEditingCategoryId(cat.id);
+                                  setEditingCategoryName(cat.name);
+                                }}
+                                aria-label={`Edit ${cat.name}`}
+                                className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-[#2563EB] cursor-pointer"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  runAction(
+                                    () => adminDeleteCategory(cat.id, cat.name),
+                                    `Deleted category "${cat.name}". Products in it remain under All Items.`
+                                  )
+                                }
+                                aria-label={`Delete ${cat.name}`}
+                                className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </section>
+          </div>
+        )}
 
-            {/* SECTION 2: MANAGE BANNERS */}
+        {/* ================================================================ */}
+        {/* TAB 4: BANNERS (STOREFRONT BANNERS & TOP ANNOUNCEMENT)           */}
+        {/* ================================================================ */}
+        {activeTab === 'banners' && (
+          <div className="space-y-6 max-w-4xl">
             <section className="rounded-2xl border border-slate-200 bg-white p-6 space-y-6 shadow-2xs">
-              <div className="pb-3 border-b border-slate-100">
-                <h2 className="font-display font-bold text-lg text-slate-900">
-                  Manage Banners
-                </h2>
-                <p className="text-xs text-slate-500">
-                  View, edit, or delete active storefront banners, or upload a custom banner.
-                </p>
+              <div className="pb-3 border-b border-slate-100 flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-[#EFF6FF] border border-[#DBEAFE] text-[#2563EB] flex items-center justify-center shrink-0">
+                  <ImageIcon className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="font-display font-bold text-lg text-[#0F172A]">
+                    Manage Banners
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    View, edit, or delete active storefront banners, or upload a new promotional banner. Changes update the Buyer App immediately.
+                  </p>
+                </div>
               </div>
 
               {/* Active Storefront Banners List */}
@@ -2747,7 +1793,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                       setEditingBannerId(null);
                                     }, `Updated banner "${editBannerTitle}".`)
                                   }
-                                  className="px-3.5 py-1.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-semibold cursor-pointer"
+                                  className="px-3.5 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1E3A8A] text-white text-xs font-semibold cursor-pointer"
                                 >
                                   Save Banner
                                 </button>
@@ -2772,8 +1818,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                     <p className="font-display font-bold text-sm text-slate-900 truncate">
                                       {banner.title}
                                     </p>
-                                    <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-[#15803D] text-[10px] font-bold uppercase">
-                                      Custom Banner
+                                    <span className="px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#1E3A8A] text-[10px] font-bold uppercase">
+                                      Active
                                     </span>
                                   </div>
                                   {banner.subtitle && (
@@ -2916,7 +1962,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       onClick={() => bannerFileInputRef.current?.click()}
                       className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer shrink-0"
                     >
-                      <Upload className="w-4 h-4 text-[#15803D]" />
+                      <Upload className="w-4 h-4 text-[#2563EB]" />
                       <span>
                         {uploadingBannerImage ? 'Processing...' : 'Upload Image'}
                       </span>
@@ -2953,7 +1999,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   <button
                     type="submit"
                     disabled={busy || uploadingBannerImage}
-                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
+                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                     <span>Upload New Banner</span>
@@ -2998,7 +2044,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       type="checkbox"
                       checked={promoActive}
                       onChange={(e) => setPromoActive(e.target.checked)}
-                      className="w-4 h-4 rounded border-slate-300 text-[#16A34A] focus:ring-[#16A34A]"
+                      className="w-4 h-4 rounded border-slate-300 text-[#2563EB] focus:ring-[#2563EB]"
                     />
                     <span>Display Top Announcement Bar</span>
                   </label>
@@ -3007,12 +2053,126 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     disabled={busy}
                     className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-semibold cursor-pointer"
                   >
-                    <Check className="w-3.5 h-3.5 text-[#15803D]" />
+                    <Check className="w-3.5 h-3.5 text-[#2563EB]" />
                     <span>Save Announcement</span>
                   </button>
                 </div>
               </form>
             </section>
+          </div>
+        )}
+
+        {/* ================================================================ */}
+        {/* TAB 5: SETTINGS (WhatsApp, Splash Screens, Legal, Password)      */}
+        {/* ================================================================ */}
+        {activeTab === 'settings' && (
+          <div className="space-y-6 max-w-4xl">
+            {/* SECTION 0: STORE CONTACT / WHATSAPP SETTINGS */}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (savingStoreWhatsapp || busy) return;
+                setStoreWhatsappFeedback(null);
+
+                const trimmed = storeWhatsappInput.trim();
+                const validation = validateAndNormalizeWhatsApp(trimmed);
+                if (!validation.valid || !/^[0-9]{7,15}$/.test(validation.normalized)) {
+                  const errMsg =
+                    validation.error ||
+                    "Enter a valid WhatsApp number in international format without '+' (e.g., 2348012345678).";
+                  setStoreWhatsappFeedback({ type: 'error', text: errMsg });
+                  showToast(errMsg, 'error');
+                  return;
+                }
+
+                setSavingStoreWhatsapp(true);
+                try {
+                  const res = await adminUpdateStoreWhatsAppNumber(
+                    validation.normalized
+                  );
+                  setActiveStoreWhatsapp(res.whatsappNumber);
+                  setStoreWhatsappInput(res.whatsappNumber);
+                  const successMsg = `Store WhatsApp number saved successfully! Customers will contact ${res.whatsappNumber}.`;
+                  setStoreWhatsappFeedback({ type: 'success', text: successMsg });
+                  showToast(successMsg, 'success');
+                } catch (err) {
+                  const errMsg =
+                    err instanceof Error
+                      ? err.message
+                      : 'Unable to save store WhatsApp number.';
+                  setStoreWhatsappFeedback({ type: 'error', text: errMsg });
+                  showToast(errMsg, 'error');
+                } finally {
+                  setSavingStoreWhatsapp(false);
+                }
+              }}
+              className="rounded-2xl border border-slate-200 bg-white p-6 space-y-5 shadow-2xs"
+            >
+              <div className="flex items-start gap-3 pb-3 border-b border-slate-100">
+                <div className="w-9 h-9 rounded-xl bg-[#EFF6FF] border border-[#DBEAFE] text-[#2563EB] flex items-center justify-center shrink-0">
+                  <Phone className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="font-display font-bold text-lg text-[#0F172A]">
+                    Store Contact / WhatsApp Settings
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Set the global WhatsApp number used on every Product Detail page for Chat and Call buttons.
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="admin-store-whatsapp-number"
+                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                >
+                  WhatsApp Number
+                </label>
+                <input
+                  id="admin-store-whatsapp-number"
+                  type="tel"
+                  inputMode="numeric"
+                  value={storeWhatsappInput}
+                  onChange={(e) => {
+                    setStoreWhatsappInput(e.target.value);
+                    if (storeWhatsappFeedback) setStoreWhatsappFeedback(null);
+                  }}
+                  disabled={savingStoreWhatsapp}
+                  placeholder="e.g., 2348012345678"
+                  maxLength={20}
+                  required
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-mono text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE]"
+                />
+                <p className="text-[11px] text-slate-500 mt-1.5">
+                  Enter in international format without the &quot;+&quot; sign (e.g., <span className="font-mono font-semibold text-slate-700">2348012345678</span>). Current active number: <span className="font-mono font-semibold text-[#1E3A8A]">{activeStoreWhatsapp}</span>
+                </p>
+              </div>
+
+              {storeWhatsappFeedback && (
+                <div
+                  role="alert"
+                  className={`p-3.5 rounded-xl border text-xs font-medium ${
+                    storeWhatsappFeedback.type === 'success'
+                      ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1E3A8A]'
+                      : 'bg-rose-50 border-rose-200 text-rose-800'
+                  }`}
+                >
+                  {storeWhatsappFeedback.text}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={savingStoreWhatsapp || busy}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
+              >
+                <Check className="w-4 h-4" />
+                <span>
+                  {savingStoreWhatsapp ? 'Saving Number...' : 'Save Number'}
+                </span>
+              </button>
+            </form>
 
             {/* SECTION 2B: MANAGE SPLASH SCREENS */}
             <form
@@ -3231,7 +2391,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               className="rounded-2xl border border-slate-200 bg-white p-6 space-y-5 shadow-2xs"
             >
               <div className="flex items-start gap-3 pb-3 border-b border-slate-100">
-                <FileText className="w-5 h-5 text-[#15803D] mt-0.5 shrink-0" />
+                <FileText className="w-5 h-5 text-[#2563EB] mt-0.5 shrink-0" />
                 <div>
                   <h2 className="font-display font-bold text-lg text-slate-900">
                     Legal / Policies
@@ -3279,7 +2439,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               <button
                 type="submit"
                 disabled={busy}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-sm font-semibold cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] text-white text-sm font-semibold cursor-pointer"
               >
                 <Check className="w-4 h-4" />
                 <span>Save Legal Policies</span>

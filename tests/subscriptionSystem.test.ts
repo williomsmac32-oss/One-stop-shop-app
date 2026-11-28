@@ -36,10 +36,10 @@ async function test(name: string, fn: () => void | Promise<void>): Promise<void>
 const baseProduct: Product = {
   id: 'prod_test_1',
   sellerId: 'seller_real_1',
-  storeName: 'Campus Tech Hub',
+  storeName: 'ONE STOP SHOP Tech',
   sellerWhatsapp: '2348011112222',
   name: 'HP EliteBook 840 G8',
-  description: '16GB RAM, 512GB NVMe SSD in neat campus condition.',
+  description: '16GB RAM, 512GB NVMe SSD in neat condition.',
   price: 420000,
   currency: 'NGN',
   categoryId: 'laptops',
@@ -54,8 +54,8 @@ const baseProduct: Product = {
 
 const baseSettings: PlatformSettings = {
   id: 'homepage',
-  heroTitle: 'New Semester Deals',
-  heroSubtitle: 'Campus marketplace deals.',
+  heroTitle: 'Seasonal Deals',
+  heroSubtitle: 'ONE STOP SHOP curated deals.',
   heroCtaLabel: 'Shop Now',
   promoBannerActive: true,
   companyWhatsappNumber: '2348099887766',
@@ -72,9 +72,9 @@ async function run(): Promise<void> {
     assert.equal(SELLER_MONTHLY_SUBSCRIPTION_FEE_NGN, 2000);
     const awaitingSeller: SellerProfile = {
       uid: 'seller_new',
-      storeName: 'Fresh Campus Store',
+      storeName: 'Fresh Store',
       whatsappNumber: '2348011112222',
-      location: 'FUO Gate',
+      location: 'Online Store',
       status: 'pending',
       sellerApplicationStatus: 'awaiting_payment',
       paymentStatus: 'unpaid',
@@ -109,9 +109,9 @@ async function run(): Promise<void> {
 
     const activeSeller: SellerProfile = {
       uid: 'seller_real_1',
-      storeName: 'Campus Tech Hub',
+      storeName: 'ONE STOP SHOP Tech',
       whatsappNumber: '2348011112222',
-      location: 'Otuoke',
+      location: 'Online Store',
       status: 'approved',
       sellerApplicationStatus: 'approved',
       paymentStatus: 'verified',
@@ -132,9 +132,9 @@ async function run(): Promise<void> {
     const nowMs = Date.UTC(2026, 4, 15);
     const activeSeller: SellerProfile = {
       uid: 'seller_real_1',
-      storeName: 'Campus Tech Hub',
+      storeName: 'ONE STOP SHOP Tech',
       whatsappNumber: '2348022223333', // seller updated their WhatsApp number
-      location: 'Otuoke',
+      location: 'Online Store',
       status: 'approved',
       sellerApplicationStatus: 'approved',
       paymentStatus: 'verified',
@@ -165,9 +165,9 @@ async function run(): Promise<void> {
     const expiryMs = Date.UTC(2026, 5, 10, 12, 0, 0);
     const staleActiveSeller: SellerProfile = {
       uid: 'seller_real_1',
-      storeName: 'Campus Tech Hub',
+      storeName: 'ONE STOP SHOP Tech',
       whatsappNumber: '2348011112222',
-      location: 'Otuoke',
+      location: 'Online Store',
       status: 'approved',
       sellerApplicationStatus: 'approved',
       paymentStatus: 'verified',
@@ -185,14 +185,14 @@ async function run(): Promise<void> {
     assert.equal(evalAtExpiry.overdueInFirestore, true);
   });
 
-  // Scenario 10 & 11: Expired seller products route buyer WhatsApp to CAMPUS MARKET company number
+  // Scenario 10 & 11: Expired seller products route buyer WhatsApp to ONE STOP SHOP company number
   await test('Scenario 10-11: Expired seller product routes to company WhatsApp with product enquiry and blocks personal call', () => {
     const expiryMs = Date.UTC(2026, 5, 10, 12, 0, 0);
     const expiredSeller: SellerProfile = {
       uid: 'seller_real_1',
-      storeName: 'Campus Tech Hub',
+      storeName: 'ONE STOP SHOP Tech',
       whatsappNumber: '2348011112222',
-      location: 'Otuoke',
+      location: 'Online Store',
       status: 'approved',
       sellerApplicationStatus: 'approved',
       paymentStatus: 'verified',
@@ -218,9 +218,9 @@ async function run(): Promise<void> {
     assert.ok(!contact.whatsappUrl.includes('2348011112222'));
     assert.equal(
       contact.prefilledMessage,
-      'Hello CAMPUS MARKET, I am interested in the HP EliteBook 840 G8 listed on your marketplace. Please help me contact the seller or confirm availability.'
+      'Hello ONE STOP SHOP, I am interested in the HP EliteBook 840 G8 listed on your store. Please help me contact the seller or confirm availability.'
     );
-    assert.ok(contact.notice?.includes('Seller availability must be confirmed through CAMPUS MARKET.'));
+    assert.ok(contact.notice?.includes('Seller availability must be confirmed through ONE STOP SHOP.'));
   });
 
   // Scenario 12: Missing company WhatsApp MUST NOT fall back to expired seller number
@@ -228,9 +228,9 @@ async function run(): Promise<void> {
     const expiryMs = Date.UTC(2026, 5, 10, 12, 0, 0);
     const expiredSeller: SellerProfile = {
       uid: 'seller_real_1',
-      storeName: 'Campus Tech Hub',
+      storeName: 'ONE STOP SHOP Tech',
       whatsappNumber: '2348011112222',
-      location: 'Otuoke',
+      location: 'Online Store',
       status: 'approved',
       sellerApplicationStatus: 'approved',
       paymentStatus: 'verified',
@@ -261,9 +261,9 @@ async function run(): Promise<void> {
     const oldExpiryMs = Date.UTC(2026, 5, 10, 12, 0, 0);
     const renewalPendingSeller: SellerProfile = {
       uid: 'seller_real_1',
-      storeName: 'Campus Tech Hub',
+      storeName: 'ONE STOP SHOP Tech',
       whatsappNumber: '2348011112222',
-      location: 'Otuoke',
+      location: 'Online Store',
       status: 'approved',
       sellerApplicationStatus: 'approved',
       paymentStatus: 'verified',
@@ -378,7 +378,7 @@ async function run(): Promise<void> {
         uid: 'seller_tamper',
         storeName: 'Tamper Test Store',
         whatsappNumber: '2348011112222',
-        location: 'Otuoke',
+        location: 'Online Store',
         status: 'approved',
         sellerApplicationStatus: 'approved',
         paymentStatus: 'verified',

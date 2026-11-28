@@ -1,6 +1,5 @@
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { buildApiUrl } from '../lib/apiClient';
-import { auth, storage } from '../lib/firebase';
+import { auth } from '../lib/firebase';
 
 export interface EmailOtpConfigStatus {
   configured: boolean;
@@ -373,18 +372,6 @@ async function processStudentIdCardToBase64(
   });
 }
 
-function dataUrlToBlob(dataUrl: string): Blob {
-  const [header, base64] = dataUrl.split(',');
-  const mimeMatch = header?.match(/data:([^;]+);base64/);
-  const mime = mimeMatch?.[1] || 'image/jpeg';
-  const binary = atob(base64 || '');
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return new Blob([bytes], { type: mime });
-}
-
 export async function uploadProtectedSellerPhoto(file: File): Promise<string> {
   const user = auth.currentUser;
   if (!user) {
@@ -392,27 +379,6 @@ export async function uploadProtectedSellerPhoto(file: File): Promise<string> {
   }
 
   const base64DataUrl = await compressProfilePhotoToBase64(file);
-
-  // Attempt direct upload to Firebase Storage first; fall back seamlessly to
-  // authenticated /api/seller-photos if Storage rules/CORS block client writes.
-  try {
-    const photoBlob = dataUrlToBlob(base64DataUrl);
-    const storagePath = `sellerProfilePhotos/${user.uid}/profile_${Date.now()}.jpg`;
-    const storageRef = ref(storage, storagePath);
-    const uploadPromise = (async () => {
-      await uploadBytes(storageRef, photoBlob, { contentType: 'image/jpeg' });
-      return getDownloadURL(storageRef);
-    })();
-    const timeoutPromise = new Promise<never>((_, reject) =>
-      window.setTimeout(() => reject(new Error('Storage upload timed out')), 7000)
-    );
-    const downloadUrl = await Promise.race([uploadPromise, timeoutPromise]);
-    if (downloadUrl && downloadUrl.startsWith('https://')) {
-      return downloadUrl;
-    }
-  } catch {
-    // Graceful fallback to authenticated server-hosted photo storage
-  }
 
   const headers = await getBearerHeaders();
   const res = await fetch(buildApiUrl('/api/seller-photos'), {
@@ -430,10 +396,8 @@ export async function uploadProtectedStudentIdCard(file: File): Promise<string> 
     throw new ApiClientError('Sign in to continue.', 401, 'UNAUTHENTICATED');
   }
 
-  const { dataUrl, outputMime, ext } = await processStudentIdCardToBase64(file);
+  const { dataUrl } = await processStudentIdCardToBase64(file);
 
-  // Save authenticated backend copy first so authorized admins always have
-  // RBAC-verified preview access even if bucket CORS/rules on transferred projects lag.
   const headers = await getBearerHeaders();
   const serverRes = await fetch(buildApiUrl('/api/seller-id-cards'), {
     method: 'POST',
@@ -445,27 +409,7 @@ export async function uploadProtectedStudentIdCard(file: File): Promise<string> 
     uploadedAtMs: number;
   }>(serverRes);
 
-  // Also upload directly to private Firebase Storage path `sellerStudentIdCards/{uid}/...`
-  // NEVER call getDownloadURL() so no public URL/token is created!
-  try {
-    const cardBlob = dataUrlToBlob(dataUrl);
-    const ts = serverSaved.uploadedAtMs || Date.now();
-    const storagePath = `sellerStudentIdCards/${user.uid}/student_id_${ts}.${ext}`;
-    const storageRef = ref(storage, storagePath);
-    const uploadPromise = uploadBytes(storageRef, cardBlob, {
-      contentType: outputMime,
-    });
-    const timeoutPromise = new Promise<never>((_, reject) =>
-      window.setTimeout(() => reject(new Error('Storage upload timed out')), 7000)
-    );
-    await Promise.race([uploadPromise, timeoutPromise]);
-    return `fbstorage://${storagePath}?fallbackUid=${encodeURIComponent(
-      user.uid
-    )}&v=${ts}`;
-  } catch {
-    // Seamless fallback to authenticated /api/seller-id-cards/{uid}
-    return serverSaved.studentIdCardUrl;
-  }
+  return serverSaved.studentIdCardUrl;
 }
 
 export interface ServerSellerApplicationRecord {

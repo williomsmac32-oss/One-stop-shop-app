@@ -53,9 +53,9 @@ export type CurrencyCode = 'NGN' | 'USD' | 'GBP' | 'EUR';
 
 export interface University {
   id: string;
-  code: string; // e.g. 'FUO', 'NDU', 'BMU'
-  name: string; // e.g. 'Federal University Otuoke'
-  city: string; // e.g. 'Otuoke, Bayelsa State'
+  code: string;
+  name: string;
+  city: string;
   isVerified: boolean;
   isActive: boolean;
   sortOrder: number;

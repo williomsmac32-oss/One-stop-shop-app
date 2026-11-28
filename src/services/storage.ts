@@ -1,26 +1,23 @@
 export const uploadProductImage = async (imageFile: File) => {
   const formData = new FormData();
-  formData.append('file', imageFile);
-  
-  const preset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
-  const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
+  formData.append('image', imageFile);
 
-  if (!preset || !cloudName) {
-    throw new Error("Cloudinary credentials missing in Vercel.");
+  const apiKey = import.meta.env.VITE_IMGBB_API_KEY;
+
+  if (!apiKey) {
+    throw new Error("ImgBB API key is missing in environment variables.");
   }
 
-  formData.append('upload_preset', preset as string);
-
-  const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
+  const response = await fetch(`https://api.imgbb.com/1/upload?key=${apiKey}`, {
     method: 'POST',
     body: formData,
   });
 
   const data = await response.json();
 
-  if (!response.ok) {
-    throw new Error(data.error?.message || 'Cloudinary upload failed');
+  if (!data.success) {
+    throw new Error(data.error?.message || 'ImgBB upload failed');
   }
 
-  return data.secure_url; 
+  return data.data.url;
 };

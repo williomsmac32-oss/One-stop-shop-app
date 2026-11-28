@@ -1840,36 +1840,37 @@ export function subscribeCategories(
   onData: (categories: Category[]) => void
 ): Unsubscribe {
   let active = true;
-  let remoteCategories: Category[] = DEFAULT_CATEGORIES;
+  let hasReceivedRemoteDocs = false;
 
-  const emit = () => {
-    if (!active) return;
-    const overlay = readAdminOverlay();
-    const resolved = overlay.categoriesOverride
-      ? sanitizeCategoryList(overlay.categoriesOverride)
-      : remoteCategories;
-    onData(resolved.length > 0 ? resolved : DEFAULT_CATEGORIES);
-  };
-
-  const unsubOverlay = subscribeAdminOverlay(emit);
   const q = query(collection(db, 'categories'), orderBy('sortOrder', 'asc'));
   const unsubSnap = onSnapshot(
     q,
     (snap) => {
-      remoteCategories = snap.empty
-        ? DEFAULT_CATEGORIES
-        : sanitizeCategoryList(snap.docs.map((d) => d.data() as Category));
-      emit();
+      if (!active) return;
+      if (!snap.empty) {
+        hasReceivedRemoteDocs = true;
+        const remoteList = sanitizeCategoryList(
+          snap.docs.map((d) => ({
+            ...(d.data() as Category),
+            id: d.id,
+          }))
+        );
+        onData(remoteList);
+      } else if (hasReceivedRemoteDocs) {
+        // All categories were explicitly deleted in Firestore
+        onData([]);
+      } else {
+        onData(sanitizeCategoryList(DEFAULT_CATEGORIES));
+      }
     },
     () => {
-      remoteCategories = DEFAULT_CATEGORIES;
-      emit();
+      if (!active) return;
+      onData(hasReceivedRemoteDocs ? [] : sanitizeCategoryList(DEFAULT_CATEGORIES));
     }
   );
 
   return () => {
     active = false;
-    unsubOverlay();
     unsubSnap();
   };
 }
@@ -3375,6 +3376,54 @@ export async function adminDeleteProduct(productId: string, productName: string)
   }
 }
 
+async function seedDefaultCategoriesToFirestore(excludeId?: string): Promise<void> {
+  const batch = writeBatch(db);
+  let count = 0;
+  for (const cat of DEFAULT_CATEGORIES) {
+    if (excludeId && cat.id === excludeId) continue;
+    batch.set(doc(db, 'categories', cat.id), {
+      ...cat,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    count += 1;
+  }
+  if (count > 0) {
+    await batch.commit();
+  }
+}
+
+export async function adminSeedDefaultCategories(): Promise<void> {
+  try {
+    const existingSnap = await getDocs(collection(db, 'categories'));
+    const existingIds = new Set(existingSnap.docs.map((d) => d.id));
+    const batch = writeBatch(db);
+    let added = 0;
+    for (const cat of DEFAULT_CATEGORIES) {
+      if (existingIds.has(cat.id)) continue;
+      batch.set(doc(db, 'categories', cat.id), {
+        ...cat,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      added += 1;
+    }
+    if (added > 0) {
+      await batch.commit();
+      await writeAuditLog(
+        'categories_seeded',
+        'category',
+        'defaults',
+        `Restored ${added} default store categories.`
+      );
+    }
+  } catch (error) {
+    throw new Error(
+      formatReadableServiceError(error, 'Unable to restore default categories in Firestore.')
+    );
+  }
+}
+
 export async function adminUpsertCategory(
   input: {
     id?: string;
@@ -3387,71 +3436,127 @@ export async function adminUpsertCategory(
   },
   isExisting: boolean
 ): Promise<void> {
-  const id = input.id || slugify(input.name) || createSafeId('cat');
-  const slug = slugify(input.name) || id.toLowerCase();
+  const cleanName = trimTo(input.name, 80);
+  if (cleanName.length < 2) {
+    throw new Error('Category name must be at least 2 characters.');
+  }
+
+  const rawSlug = slugify(cleanName);
+  const slug =
+    rawSlug.length >= 2
+      ? trimTo(rawSlug, 80)
+      : `cat-${Date.now().toString(36)}`;
+  const id = trimTo(input.id || slug || createSafeId('cat'), 128);
   const nextCategory: Category = {
     id,
-    name: trimTo(input.name, 80),
-    slug: trimTo(slug, 80),
+    name: cleanName,
+    slug,
     iconName: trimTo(input.iconName, 40) || 'Package',
     imageUrl: trimTo(input.imageUrl || '', 1000),
     description: trimTo(input.description || '', 300),
-    sortOrder: Number(input.sortOrder),
-    isActive: input.isActive,
+    sortOrder: Math.max(0, Math.min(1000, Number(input.sortOrder) || 0)),
+    isActive: input.isActive !== false,
   };
 
+  // Clear any legacy localStorage override so Firestore onSnapshot remains authoritative
   updateAdminOverlay((current) => {
-    const base = sanitizeCategoryList(current.categoriesOverride || DEFAULT_CATEGORIES);
-    const idx = base.findIndex((c) => c.id === id);
-    if (idx >= 0) {
-      base[idx] = nextCategory;
-    } else {
-      base.push(nextCategory);
-    }
-    current.categoriesOverride = sanitizeCategoryList(base);
+    current.categoriesOverride = undefined;
     return current;
   });
 
   try {
-    if (isExisting) {
-      await updateDoc(doc(db, 'categories', id), {
-        ...nextCategory,
+    const colSnap = await getDocs(collection(db, 'categories'));
+    if (colSnap.empty) {
+      await seedDefaultCategoriesToFirestore(id);
+    }
+
+    const catRef = doc(db, 'categories', id);
+    const existingSnap = await getDoc(catRef);
+
+    if (existingSnap.exists()) {
+      await updateDoc(catRef, {
+        name: nextCategory.name,
+        slug: nextCategory.slug,
+        iconName: nextCategory.iconName,
+        imageUrl: nextCategory.imageUrl,
+        description: nextCategory.description,
+        sortOrder: nextCategory.sortOrder,
+        isActive: nextCategory.isActive,
         updatedAt: serverTimestamp(),
       });
+
+      // Keep categoryName in sync on existing products inside this category
+      try {
+        const prodSnap = await getDocs(
+          query(collection(db, 'products'), where('categoryId', '==', id))
+        );
+        if (!prodSnap.empty) {
+          const prodBatch = writeBatch(db);
+          let hasUpdates = false;
+          prodSnap.docs.forEach((pDoc) => {
+            const pData = pDoc.data() as Partial<Product>;
+            if (pData.categoryName !== cleanName) {
+              prodBatch.update(pDoc.ref, {
+                categoryName: cleanName,
+                updatedAt: serverTimestamp(),
+              });
+              hasUpdates = true;
+            }
+          });
+          if (hasUpdates) {
+            await prodBatch.commit();
+          }
+        }
+      } catch {
+        // Non-fatal if product categoryName sync hits a rule edge case
+      }
     } else {
-      await setDoc(doc(db, 'categories', id), {
+      await setDoc(catRef, {
         ...nextCategory,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     }
+
     await writeAuditLog(
-      isExisting ? 'category_updated' : 'category_created',
+      isExisting || existingSnap.exists() ? 'category_updated' : 'category_created',
       'category',
       id,
-      `${isExisting ? 'Updated' : 'Created'} category "${input.name}".`
+      `${isExisting || existingSnap.exists() ? 'Updated' : 'Created'} category "${cleanName}".`
     );
   } catch (error) {
-    if (!isFirestorePermissionOrAuthError(error)) {
-      throw new Error(formatReadableServiceError(error, 'Unable to save category to Firestore.'));
-    }
+    throw new Error(
+      formatReadableServiceError(error, 'Unable to save category to Firestore.')
+    );
   }
 }
 
 export async function adminDeleteCategory(categoryId: string, categoryName: string): Promise<void> {
+  // Clear any legacy localStorage override so Firestore onSnapshot remains authoritative
   updateAdminOverlay((current) => {
-    const base = sanitizeCategoryList(current.categoriesOverride || DEFAULT_CATEGORIES);
-    current.categoriesOverride = base.filter((c) => c.id !== categoryId);
+    current.categoriesOverride = undefined;
     return current;
   });
 
   try {
-    await deleteDoc(doc(db, 'categories', categoryId));
-    await writeAuditLog('category_deleted', 'category', categoryId, `Deleted category "${categoryName}".`);
-  } catch (error) {
-    if (!isFirestorePermissionOrAuthError(error)) {
-      throw new Error(formatReadableServiceError(error, 'Unable to delete category from Firestore.'));
+    const colSnap = await getDocs(collection(db, 'categories'));
+    if (colSnap.empty) {
+      // Collection had never been materialized yet; materialize the remaining defaults
+      // so this deleted category stays removed for every connected client in real time.
+      await seedDefaultCategoriesToFirestore(categoryId);
     }
+
+    await deleteDoc(doc(db, 'categories', categoryId));
+    await writeAuditLog(
+      'category_deleted',
+      'category',
+      categoryId,
+      `Deleted category "${categoryName}" (products preserved under All Items / Uncategorized).`
+    );
+  } catch (error) {
+    throw new Error(
+      formatReadableServiceError(error, 'Unable to delete category from Firestore.')
+    );
   }
 }
 

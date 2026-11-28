@@ -170,11 +170,43 @@ export const BuyerHomePage: React.FC<BuyerHomePageProps> = ({
     return map;
   }, [uniqueProducts]);
 
+  const activeCategoryIds = useMemo(
+    () => new Set(activeCategories.map((c) => c.id.toLowerCase())),
+    [activeCategories]
+  );
+
+  const uncategorizedCount = useMemo(
+    () =>
+      uniqueProducts.filter(
+        (p) => !activeCategoryIds.has((p?.categoryId || '').trim().toLowerCase())
+      ).length,
+    [uniqueProducts, activeCategoryIds]
+  );
+
+  // Real-time guard: if Admin deletes the currently selected category, reset cleanly to All Items
+  useEffect(() => {
+    if (selectedCategoryId === 'all') return;
+    if (selectedCategoryId === 'uncategorized') {
+      if (uncategorizedCount === 0) {
+        setSelectedCategoryId('all');
+      }
+      return;
+    }
+    if (!activeCategoryIds.has(selectedCategoryId.toLowerCase())) {
+      setSelectedCategoryId('all');
+    }
+  }, [activeCategoryIds, uncategorizedCount, selectedCategoryId]);
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const matched = uniqueProducts.filter((p) => {
+      const pCatId = (p.categoryId || '').trim().toLowerCase();
       const matchesCat =
-        selectedCategoryId === 'all' || p.categoryId === selectedCategoryId;
+        selectedCategoryId === 'all'
+          ? true
+          : selectedCategoryId === 'uncategorized'
+          ? !activeCategoryIds.has(pCatId)
+          : pCatId === selectedCategoryId.toLowerCase();
       const matchesCondition =
         selectedCondition === 'all' || p.condition === selectedCondition;
       const matchesSearch =
@@ -188,7 +220,14 @@ export const BuyerHomePage: React.FC<BuyerHomePageProps> = ({
       return [...matched].sort((a, b) => (a?.price ?? 0) - (b?.price ?? 0));
     }
     return matched;
-  }, [uniqueProducts, searchQuery, selectedCategoryId, selectedCondition, sortBy]);
+  }, [
+    uniqueProducts,
+    searchQuery,
+    selectedCategoryId,
+    selectedCondition,
+    sortBy,
+    activeCategoryIds,
+  ]);
 
   const bannerList = useMemo(
     () =>
@@ -532,6 +571,23 @@ export const BuyerHomePage: React.FC<BuyerHomePageProps> = ({
                 </button>
               );
             })}
+
+            {uncategorizedCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedCategoryId('uncategorized')}
+                className={`px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  selectedCategoryId === 'uncategorized'
+                    ? 'border-[#2563EB] bg-[#EFF6FF] text-[#1E3A8A] font-semibold'
+                    : 'border-slate-200 bg-white text-[#0F172A] hover:border-[#BFDBFE]'
+                }`}
+              >
+                <span>Uncategorized</span>
+                <span className="text-xs tabular-nums text-slate-400">
+                  ({uncategorizedCount})
+                </span>
+              </button>
+            )}
           </div>
         </section>
 
@@ -551,8 +607,10 @@ export const BuyerHomePage: React.FC<BuyerHomePageProps> = ({
                     {displayProducts.length === 1 ? 'product' : 'products'} found
                     {selectedCategoryId !== 'all'
                       ? ` in ${
-                          activeCategories.find((c) => c.id === selectedCategoryId)
-                            ?.name || ''
+                          selectedCategoryId === 'uncategorized'
+                            ? 'Uncategorized'
+                            : activeCategories.find((c) => c.id === selectedCategoryId)
+                                ?.name || ''
                         }`
                       : ''}
                   </p>
