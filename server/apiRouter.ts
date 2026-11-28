@@ -25,6 +25,10 @@ import {
   defaultSellerApplicationStore,
   SellerApplicationStoreError,
 } from './sellerApplicationStore.ts';
+import {
+  GeminiServiceError,
+  generateProductDescriptionWithGemini,
+} from './geminiService.ts';
 
 export interface ApiRouterDeps {
   otpService?: ReturnType<typeof createOtpService>;
@@ -572,6 +576,36 @@ export function createMarketplaceApiApp(deps: ApiRouterDeps = {}) {
 
     res.setHeader('Cache-Control', 'no-store');
     res.json({ applications: applicationStore.listApplications() });
+  });
+
+  // Server-side Gemini product description generator for Admin Console
+  app.post('/api/ai/generate-product-description', async (req, res) => {
+    try {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const result = await generateProductDescriptionWithGemini({
+        title: typeof body.title === 'string' ? body.title : '',
+        currentDescription:
+          typeof body.currentDescription === 'string' ? body.currentDescription : '',
+        imageUrl: typeof body.imageUrl === 'string' ? body.imageUrl : '',
+        categoryName:
+          typeof body.categoryName === 'string' ? body.categoryName : '',
+        condition: typeof body.condition === 'string' ? body.condition : '',
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(result);
+    } catch (err) {
+      if (err instanceof GeminiServiceError) {
+        res.status(err.statusCode).json({
+          error: err.message,
+          code: err.code,
+        });
+        return;
+      }
+      res.status(500).json({
+        error: 'Unable to generate product description. Please try again.',
+        code: 'AI_GENERATION_FAILED',
+      });
+    }
   });
 
   return app;

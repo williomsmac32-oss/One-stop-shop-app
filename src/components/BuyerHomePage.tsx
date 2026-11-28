@@ -301,15 +301,15 @@ export const BuyerHomePage: React.FC<BuyerHomePageProps> = ({
 
   return (
     <div className="space-y-6 sm:space-y-8 pb-12">
-      {/* Slim Dismissible Announcement Bar */}
+      {/* Slim Dismissible Scrolling Marquee Announcement Bar */}
       {platformSettings?.promoBannerActive &&
         platformSettings?.promoBannerText &&
         !promoDismissed && (
-          <div className="bg-[#1E3A8A] text-white">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-4 text-xs sm:text-sm">
-              <div className="flex items-center gap-2 min-w-0">
-                <Bell className="w-3.5 h-3.5 text-[#DBEAFE] shrink-0" />
-                <p className="truncate font-medium">
+          <div className="bg-[#1E3A8A] text-white overflow-hidden">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-3 text-xs sm:text-sm">
+              <Bell className="w-3.5 h-3.5 text-[#DBEAFE] shrink-0" />
+              <div className="flex-1 min-w-0 overflow-hidden marquee-container">
+                <p className="animate-marquee font-medium">
                   {platformSettings.promoBannerText}
                 </p>
               </div>

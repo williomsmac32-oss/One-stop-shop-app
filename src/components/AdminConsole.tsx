@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Sparkles,
   Tag,
   Trash2,
   Upload,
@@ -152,6 +153,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [editProdDescription, setEditProdDescription] = useState('');
   const [editProdImageUrl, setEditProdImageUrl] = useState('');
   const [uploadingEditProductImage, setUploadingEditProductImage] = useState(false);
+  const [generatingEditDescription, setGeneratingEditDescription] = useState(false);
   const editProductImageFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Tab 2: Add New Product state
@@ -169,6 +171,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [newDescription, setNewDescription] = useState('');
   const [newImageUrl, setNewImageUrl] = useState('');
   const [uploadingProductImage, setUploadingProductImage] = useState(false);
+  const [generatingNewDescription, setGeneratingNewDescription] = useState(false);
   const productImageFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Tab 3: Categories state
@@ -368,6 +371,98 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       showToast('Upload failed. Please try again.', 'error');
     } finally {
       setUploadingProductImage(false);
+    }
+  };
+
+  const requestAiProductDescription = async (params: {
+    title: string;
+    currentDescription: string;
+    imageUrl: string;
+    categoryId: string;
+    condition: ProductCondition;
+  }): Promise<string> => {
+    const trimmedTitle = params.title.trim();
+    const trimmedImage = params.imageUrl.trim();
+    if (!trimmedTitle && !trimmedImage) {
+      throw new Error('Enter a product title or upload an image first.');
+    }
+
+    const matchedCategory = availableCategories.find((c) => c.id === params.categoryId);
+    const response = await fetch('/api/ai/generate-product-description', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: trimmedTitle,
+        currentDescription: params.currentDescription.trim(),
+        imageUrl: trimmedImage,
+        categoryName: matchedCategory?.name || '',
+        condition: params.condition,
+      }),
+    });
+
+    const data = (await response.json().catch(() => ({}))) as {
+      description?: string;
+      error?: string;
+    };
+
+    if (!response.ok || !data.description) {
+      throw new Error(
+        data.error || 'Failed to generate product description with AI.'
+      );
+    }
+
+    return data.description;
+  };
+
+  const handleGenerateNewDescription = async () => {
+    if (generatingNewDescription || busy) return;
+    setGeneratingNewDescription(true);
+    setFeedback(null);
+    try {
+      const generated = await requestAiProductDescription({
+        title: newTitle,
+        currentDescription: newDescription,
+        imageUrl: newImageUrl,
+        categoryId: newCategoryId,
+        condition: newCondition,
+      });
+      setNewDescription(generated);
+      showToast('Product description generated with AI!', 'success');
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Unable to generate description with AI. Please try again.';
+      setFeedback({ type: 'error', text: msg });
+      showToast(msg, 'error');
+    } finally {
+      setGeneratingNewDescription(false);
+    }
+  };
+
+  const handleGenerateEditDescription = async () => {
+    if (generatingEditDescription || busy) return;
+    setGeneratingEditDescription(true);
+    setFeedback(null);
+    try {
+      const generated = await requestAiProductDescription({
+        title: editProdTitle,
+        currentDescription: editProdDescription,
+        imageUrl: editProdImageUrl,
+        categoryId: editProdCategoryId,
+        condition: editProdCondition,
+      });
+      setEditProdDescription(generated);
+      showToast('Product description generated with AI!', 'success');
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Unable to generate description with AI. Please try again.';
+      setFeedback({ type: 'error', text: msg });
+      showToast(msg, 'error');
+    } finally {
+      setGeneratingEditDescription(false);
     }
   };
 
@@ -1153,20 +1248,40 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   </div>
 
                   <div>
-                    <label
-                      htmlFor="edit-product-description"
-                      className="block text-xs font-semibold text-slate-700 mb-1"
-                    >
-                      Description *
-                    </label>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                      <label
+                        htmlFor="edit-product-description"
+                        className="block text-xs font-semibold text-slate-700"
+                      >
+                        Description *
+                      </label>
+                      <button
+                        type="button"
+                        disabled={generatingEditDescription || busy}
+                        onClick={handleGenerateEditDescription}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] hover:bg-[#DBEAFE] disabled:opacity-60 text-[#1E3A8A] text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        {generatingEditDescription ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2563EB]" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5 text-[#2563EB]" />
+                        )}
+                        <span>
+                          {generatingEditDescription
+                            ? 'AI is writing...'
+                            : '✨ Generate Description with AI'}
+                        </span>
+                      </button>
+                    </div>
                     <textarea
                       id="edit-product-description"
                       rows={3}
                       value={editProdDescription}
                       onChange={(e) => setEditProdDescription(e.target.value)}
+                      disabled={generatingEditDescription}
                       required
                       maxLength={4000}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-[#0F172A] focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE]"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-[#0F172A] focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE] disabled:bg-slate-50"
                     />
                   </div>
 
@@ -1242,7 +1357,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     </button>
                     <button
                       type="submit"
-                      disabled={busy || uploadingEditProductImage}
+                      disabled={busy || uploadingEditProductImage || generatingEditDescription}
                       className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer"
                     >
                       <Check className="w-4 h-4" />
@@ -1387,22 +1502,42 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               </div>
 
               <div>
-                <label
-                  htmlFor="admin-new-product-description"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
-                >
-                  Description *
-                </label>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                  <label
+                    htmlFor="admin-new-product-description"
+                    className="block text-xs font-semibold text-slate-700"
+                  >
+                    Description *
+                  </label>
+                  <button
+                    type="button"
+                    disabled={generatingNewDescription || busy}
+                    onClick={handleGenerateNewDescription}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] hover:bg-[#DBEAFE] disabled:opacity-60 text-[#1E3A8A] text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    {generatingNewDescription ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2563EB]" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5 text-[#2563EB]" />
+                    )}
+                    <span>
+                      {generatingNewDescription
+                        ? 'AI is writing...'
+                        : '✨ Generate Description with AI'}
+                    </span>
+                  </button>
+                </div>
                 <textarea
                   id="admin-new-product-description"
                   rows={4}
                   value={newDescription}
                   onChange={(e) => setNewDescription(e.target.value)}
+                  disabled={generatingNewDescription}
                   placeholder="Describe item condition, specifications, accessories included, and delivery or pickup info..."
                   required
                   minLength={10}
                   maxLength={4000}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE]"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE] disabled:bg-slate-50"
                 />
               </div>
 
@@ -1476,7 +1611,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-3">
                 <button
                   type="submit"
-                  disabled={busy || uploadingProductImage}
+                  disabled={busy || uploadingProductImage || generatingNewDescription}
                   className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
