@@ -27,6 +27,7 @@ import {
 } from './sellerApplicationStore.ts';
 import {
   GeminiServiceError,
+  generateHelpChatReplyWithGemini,
   generateProductDescriptionWithGemini,
 } from './geminiService.ts';
 
@@ -604,6 +605,31 @@ export function createMarketplaceApiApp(deps: ApiRouterDeps = {}) {
       res.status(500).json({
         error: 'Unable to generate product description. Please try again.',
         code: 'AI_GENERATION_FAILED',
+      });
+    }
+  });
+
+  // Server-side Gemini Help Center Chat endpoint for Buyer Account tab
+  app.post('/api/ai/help-chat', async (req, res) => {
+    try {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const result = await generateHelpChatReplyWithGemini({
+        message: typeof body.message === 'string' ? body.message : '',
+        history: Array.isArray(body.history) ? body.history : [],
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(result);
+    } catch (err) {
+      if (err instanceof GeminiServiceError) {
+        res.status(err.statusCode).json({
+          error: err.message,
+          code: err.code,
+        });
+        return;
+      }
+      res.status(500).json({
+        error: 'Unable to reach Help Center AI. Please try again.',
+        code: 'AI_CHAT_FAILED',
       });
     }
   });

@@ -429,6 +429,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       setNewDescription(generated);
       showToast('Product description generated with AI!', 'success');
     } catch (err) {
+      console.error('Admin AI description generation error:', err);
       const msg =
         err instanceof Error
           ? err.message
@@ -455,6 +456,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       setEditProdDescription(generated);
       showToast('Product description generated with AI!', 'success');
     } catch (err) {
+      console.error('Admin AI edit description generation error:', err);
       const msg =
         err instanceof Error
           ? err.message

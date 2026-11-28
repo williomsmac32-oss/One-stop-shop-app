@@ -575,24 +575,22 @@ export const AccountView: React.FC<AccountViewProps> = ({
           )}
         </section>
 
-        {/* Bottom Sign Out Button */}
-        <div>
-          <button
-            type="button"
-            disabled={isBusy}
-            onClick={handleSignOut}
-            className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-sm font-semibold text-[#0F172A] transition-colors cursor-pointer shadow-2xs"
-          >
-            {loadingAction === 'signout' ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <LogOut className="w-4 h-4" />
-            )}
-            <span>
-              {loadingAction === 'signout' ? 'Signing Out...' : 'Sign Out'}
-            </span>
-          </button>
-        </div>
+        {/* Sign Out */}
+        <button
+          type="button"
+          disabled={isBusy}
+          onClick={handleSignOut}
+          className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-sm font-semibold text-[#0F172A] transition-colors cursor-pointer shadow-2xs"
+        >
+          {loadingAction === 'signout' ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : (
+            <LogOut className="w-4 h-4" />
+          )}
+          <span>
+            {loadingAction === 'signout' ? 'Signing Out...' : 'Sign Out'}
+          </span>
+        </button>
 
         {renderInstallFallbackModal()}
       </div>

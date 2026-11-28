@@ -10,6 +10,7 @@ import { BuyerHomePage } from './components/BuyerHomePage';
 import { BuyerLayout } from './components/BuyerLayout';
 import { CategoriesView } from './components/CategoriesView';
 import { FavoritesView } from './components/FavoritesView';
+import { FloatingAiChat } from './components/FloatingAiChat';
 import { ProductDetailView } from './components/ProductDetailView';
 import { SplashScreen } from './components/SplashScreen';
 import { useToast } from './components/Toast';
@@ -671,6 +672,10 @@ export default function App() {
           }}
           onCancel={() => setShowAdminPrompt(false)}
         />
+      )}
+
+      {!showAdminPrompt && (
+        <FloatingAiChat elevatedBottom={activeBuyerScreen === 'product-detail'} />
       )}
     </>
   );

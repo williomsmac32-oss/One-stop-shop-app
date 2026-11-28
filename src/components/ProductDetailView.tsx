@@ -133,9 +133,13 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       ? globalWhatsappNumber
       : DEFAULT_STORE_WHATSAPP_NUMBER;
 
-  const chatWhatsappUrl = `https://wa.me/${activeWhatsappNumber}?text=Hi,%20I%20want%20to%20order%20${encodeURIComponent(
-    safeProductName
-  )}%20for%20${encodeURIComponent(formattedDisplayPrice)}`;
+  const whatsappOrderText = imageUrl
+    ? `Hello, I want to order ${safeProductName} for ${formattedDisplayPrice}. Here is the image: ${imageUrl}`
+    : `Hello, I want to order ${safeProductName} for ${formattedDisplayPrice}.`;
+
+  const chatWhatsappUrl = `https://wa.me/${activeWhatsappNumber}?text=${encodeURIComponent(
+    whatsappOrderText
+  )}`;
 
   const callWhatsappUrl = `https://wa.me/${activeWhatsappNumber}`;
 
@@ -382,7 +386,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-3 sm:px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] text-white font-display font-semibold text-xs sm:text-sm shadow-sm transition-colors whitespace-nowrap"
           >
             <WhatsAppIcon className="w-4 h-4 shrink-0" />
-            <span>Chat on WhatsApp</span>
+            <span>Order on WhatsApp</span>
           </a>
 
           <a

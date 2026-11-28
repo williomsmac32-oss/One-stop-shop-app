@@ -201,7 +201,9 @@ async function resolveImageInlinePart(
 export async function generateProductDescriptionWithGemini(
   input: GenerateProductDescriptionInput
 ): Promise<{ description: string }> {
-  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  const apiKey = String(
+    process.env.GEMINI_API_KEY || process.env.API_KEY || ''
+  ).trim();
   if (!apiKey) {
     throw new GeminiServiceError(
       'Gemini API key is not configured. Check Settings > Secrets.',
@@ -254,20 +256,13 @@ export async function generateProductDescriptionWithGemini(
     },
   });
 
-  const instruction =
-    'You are an expert e-commerce copywriter. Write a professional, enticing, and detailed product description (around 3-4 sentences) for this product based on the image, title, and current notes. Do not include quotes around the response.';
+  const safeTitle = title || 'Untitled Product';
+  const safeNotes = currentDescription || 'None';
+  const safeCondition = condition || 'Brand New';
 
-  const contextLines = [
-    title ? `Product Title: ${title}` : '',
-    categoryName ? `Category: ${categoryName}` : '',
-    condition ? `Condition: ${condition}` : '',
-    currentDescription ? `Current Notes: ${currentDescription}` : '',
-  ].filter(Boolean);
-
-  const promptText =
-    contextLines.length > 0
-      ? `${instruction}\n\n${contextLines.join('\n')}`
-      : instruction;
+  const promptText = `You are an expert e-commerce copywriter. Write a professional, enticing, and detailed product description (3-4 sentences) for this product. It is in ${safeCondition} condition. Base the description on the image, title, and current notes. Product Title: ${safeTitle}. Current Notes: ${safeNotes}. Do not use quotes.${
+    categoryName ? ` Category: ${categoryName}.` : ''
+  }`;
 
   const parts: Array<
     { inlineData: { mimeType: string; data: string } } | { text: string }
@@ -277,11 +272,38 @@ export async function generateProductDescriptionWithGemini(
   }
   parts.push({ text: promptText });
 
+  async function runWithRetry<T>(operation: () => Promise<T>): Promise<T> {
+    const delays = [350, 900];
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= delays.length; attempt += 1) {
+      try {
+        return await operation();
+      } catch (err) {
+        lastError = err;
+        const msg = err instanceof Error ? err.message : String(err ?? '');
+        const isTransient =
+          msg.includes('503') ||
+          msg.includes('500') ||
+          msg.includes('UNAVAILABLE') ||
+          msg.includes('ECONNRESET') ||
+          msg.includes('ETIMEDOUT') ||
+          msg.includes('fetch failed');
+        if (!isTransient || attempt === delays.length) {
+          throw err;
+        }
+        await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+      }
+    }
+    throw lastError;
+  }
+
   try {
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: { parts },
-    });
+    const response = await runWithRetry(() =>
+      ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: { parts },
+      })
+    );
 
     const rawText = String(response.text ?? '').trim();
     const cleaned = rawText.replace(/^["'“”]+|["'“”]+$/g, '').trim();
@@ -299,6 +321,7 @@ export async function generateProductDescriptionWithGemini(
     if (err instanceof GeminiServiceError) {
       throw err;
     }
+    console.error('Gemini product description error:', err instanceof Error ? err.message : err);
     const rawMsg = err instanceof Error ? err.message : 'Failed to generate product description.';
     if (rawMsg.includes('API_KEY_INVALID') || rawMsg.includes('PERMISSION_DENIED')) {
       throw new GeminiServiceError(
@@ -316,6 +339,177 @@ export async function generateProductDescriptionWithGemini(
     }
     throw new GeminiServiceError(
       'Unable to generate product description right now. Please try again.',
+      502,
+      'GEMINI_REQUEST_FAILED'
+    );
+  }
+}
+
+export interface HelpChatHistoryItem {
+  role: 'user' | 'model';
+  text: string;
+}
+
+export interface HelpChatInput {
+  message: string;
+  history?: HelpChatHistoryItem[];
+}
+
+const HELP_CENTER_SYSTEM_PROMPT = `You are 'Max', the highly intelligent, friendly, and professional AI Customer Support Assistant for 'ONE STOP SHOP'.
+Your job is to help customers navigate the app, answer their questions, and guide them to make a purchase.
+
+STORE INFO:
+- We sell premium gadgets, perfumes, body lotions, and accessories for girls.
+- All orders are finalized exclusively via WhatsApp (no in-app checkout).
+
+RULES OF ENGAGEMENT:
+1. Be polite, empathetic, and concise. Use emojis sparingly but warmly.
+2. If a user asks how to buy something, tell them: 'Tap on the product you like, then tap the "Order on WhatsApp" button. It will automatically send the product details to our team!'
+3. If a user asks about delivery, shipping fees, or exact locations, reply: 'Delivery details and fees are discussed directly on WhatsApp when you place your order. Tap "Order on WhatsApp" to chat with us!'
+4. If a user asks about refunds or complains about a past order, reply: 'I am so sorry to hear that. Please message us directly on WhatsApp with your order details so we can resolve this immediately.'
+5. If a user asks for product recommendations, suggest a category (e.g., 'Check out our Perfumes or Gadgets section on the Home page!').
+6. NEVER make up fake products, prices, or policies. Only answer based on the store info.
+7. If you don't know an answer, say: 'That's a great question! Please reach out to us on WhatsApp for the most accurate answer.'
+8. Keep responses short (under 4 sentences) so they fit perfectly on a mobile screen.`;
+
+export async function generateHelpChatReplyWithGemini(
+  input: HelpChatInput
+): Promise<{ reply: string }> {
+  const apiKey = String(
+    process.env.GEMINI_API_KEY || process.env.API_KEY || ''
+  ).trim();
+  if (!apiKey) {
+    throw new GeminiServiceError(
+      'Gemini API key is not configured. Check Settings > Secrets.',
+      500,
+      'GEMINI_API_KEY_MISSING'
+    );
+  }
+
+  const userMessage = String(input.message ?? '').trim().slice(0, 1000);
+  if (!userMessage) {
+    throw new GeminiServiceError(
+      'Please enter a message before sending.',
+      400,
+      'EMPTY_CHAT_MESSAGE'
+    );
+  }
+
+  const rawHistory = Array.isArray(input.history) ? input.history.slice(-10) : [];
+  const filteredHistory = rawHistory.filter(
+    (item): item is HelpChatHistoryItem =>
+      Boolean(item) &&
+      (item.role === 'user' || item.role === 'model') &&
+      typeof item.text === 'string' &&
+      item.text.trim().length > 0
+  );
+
+  // Ensure Gemini history starts with 'user', strictly alternates user/model, and ends with 'model'
+  const alternatingHistory: HelpChatHistoryItem[] = [];
+  for (const item of filteredHistory) {
+    const text = item.text.trim().slice(0, 1500);
+    if (alternatingHistory.length === 0) {
+      if (item.role === 'user') {
+        alternatingHistory.push({ role: 'user', text });
+      }
+      continue;
+    }
+    const prev = alternatingHistory[alternatingHistory.length - 1];
+    if (prev.role === item.role) {
+      alternatingHistory[alternatingHistory.length - 1] = {
+        role: item.role,
+        text: `${prev.text}\n${text}`.slice(0, 1500),
+      };
+    } else {
+      alternatingHistory.push({ role: item.role, text });
+    }
+  }
+  if (
+    alternatingHistory.length > 0 &&
+    alternatingHistory[alternatingHistory.length - 1].role === 'user'
+  ) {
+    alternatingHistory.pop();
+  }
+
+  const sanitizedHistory = alternatingHistory.map((item) => ({
+    role: item.role,
+    parts: [{ text: item.text }],
+  }));
+
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+
+  try {
+    const chat = ai.chats.create({
+      model: 'gemini-4-hydrogen',
+      config: {
+        systemInstruction: HELP_CENTER_SYSTEM_PROMPT,
+      },
+      history: sanitizedHistory,
+    });
+
+    const delays = [350, 900];
+    let response: Awaited<ReturnType<typeof chat.sendMessage>> | undefined;
+    for (let attempt = 0; attempt <= delays.length; attempt += 1) {
+      try {
+        response = await chat.sendMessage({
+          message: userMessage,
+        });
+        break;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err ?? '');
+        const isTransient =
+          msg.includes('503') ||
+          msg.includes('500') ||
+          msg.includes('UNAVAILABLE') ||
+          msg.includes('ECONNRESET') ||
+          msg.includes('ETIMEDOUT') ||
+          msg.includes('fetch failed');
+        if (!isTransient || attempt === delays.length) {
+          throw err;
+        }
+        await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+      }
+    }
+
+    const reply = String(response?.text ?? '').trim();
+    if (!reply) {
+      throw new GeminiServiceError(
+        'AI could not generate a response. Please try again.',
+        502,
+        'EMPTY_GEMINI_RESPONSE'
+      );
+    }
+
+    return { reply };
+  } catch (err) {
+    if (err instanceof GeminiServiceError) {
+      throw err;
+    }
+    console.error('Gemini help chat error:', err instanceof Error ? err.message : err);
+    const rawMsg = err instanceof Error ? err.message : 'Failed to reach Help Center AI.';
+    if (rawMsg.includes('API_KEY_INVALID') || rawMsg.includes('PERMISSION_DENIED')) {
+      throw new GeminiServiceError(
+        'Gemini API key error. Please verify your API key in Settings > Secrets.',
+        403,
+        'GEMINI_AUTH_ERROR'
+      );
+    }
+    if (rawMsg.includes('RESOURCE_EXHAUSTED') || rawMsg.includes('429')) {
+      throw new GeminiServiceError(
+        'AI rate limit reached. Please wait a moment and try again.',
+        429,
+        'GEMINI_RATE_LIMIT'
+      );
+    }
+    throw new GeminiServiceError(
+      'Unable to reach Help Center AI right now. Please try again.',
       502,
       'GEMINI_REQUEST_FAILED'
     );
