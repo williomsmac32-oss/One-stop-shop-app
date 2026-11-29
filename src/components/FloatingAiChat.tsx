@@ -20,7 +20,7 @@ const FALLBACK_REPLY_TEXT =
 const INITIAL_ASSISTANT_MESSAGE: ChatMessage = {
   id: 'welcome',
   role: 'model',
-  text: "Hi! I'm Max, your ONE STOP SHOP support assistant. Ask me anything about our gadgets, perfumes, body lotions, accessories, or how to order on WhatsApp!",
+  text: "Hi! I'm Mark, your ONE STOP SHOP support assistant. Ask me anything about our gadgets, perfumes, body lotions, accessories, or how to order on WhatsApp!",
 };
 
 function buildAlternatingHistory(
@@ -28,7 +28,7 @@ function buildAlternatingHistory(
 ): Array<{ role: 'user' | 'model'; text: string }> {
   const recent = rawMessages
     .filter((m) => m.id !== 'welcome' && m.text.trim().length > 0)
-    .slice(-MAX_HISTORY_MESSAGES);
+    .slice(-MARK_HISTORY_MESSAGES);
 
   const normalized: Array<{ role: 'user' | 'model'; text: string }> = [];
   for (const item of recent) {
