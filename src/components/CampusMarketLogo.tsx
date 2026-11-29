@@ -196,6 +196,7 @@ export const ProductImage: React.FC<SafeImageProps> = ({
     <img
       src={safeSrc}
       alt={safeAlt}
+      loading="lazy"
       referrerPolicy="no-referrer"
       onError={() => setHasError(true)}
       className={className}

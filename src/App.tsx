@@ -157,7 +157,55 @@ function isAdminSessionAuthenticated(): boolean {
   return safeGetSession(ADMIN_SESSION_STORAGE_KEY) === 'true';
 }
 
-export default function App() {
+interface ErrorBoundaryState {
+  hasError: boolean;
+}
+
+class ErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  ErrorBoundaryState
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): ErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, info: React.ErrorInfo): void {
+    console.error('App ErrorBoundary caught error:', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-5">
+          <div className="max-w-md w-full rounded-2xl border border-slate-200 bg-white p-7 text-center space-y-4 shadow-xs">
+            <h1 className="font-display font-bold text-lg text-[#0F172A]">
+              Oops, something went wrong. Please refresh.
+            </h1>
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ hasError: false });
+                window.location.reload();
+              }}
+              className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] text-white text-sm font-semibold transition-colors cursor-pointer"
+            >
+              Refresh
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return this.props.children;
+  }
+}
+
+function AppContent() {
   const { showToast } = useToast();
   const initialDirectAdminAttempt = isDirectAdminUrlAttempt();
 
@@ -682,5 +730,13 @@ export default function App() {
         <FloatingAiChat elevatedBottom={activeBuyerScreen === 'product-detail'} />
       )}
     </>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <AppContent />
+    </ErrorBoundary>
   );
 }

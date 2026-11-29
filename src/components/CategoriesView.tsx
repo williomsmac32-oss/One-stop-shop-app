@@ -94,7 +94,7 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({
   const sidebarItems: SidebarCategoryItem[] = useMemo(() => {
     const items: SidebarCategoryItem[] = [
       { id: 'all', name: 'All Items', iconName: 'LayoutGrid' },
-      ...activeCategories.map((c) => ({
+      ...(activeCategories || []).map((c) => ({
         id: c.id,
         name: c.name,
         iconName: c.iconName || 'Package',
@@ -183,7 +183,8 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({
           aria-label="Categories list"
           className="w-[32%] sm:w-[30%] max-w-[260px] shrink-0 h-full overflow-y-auto bg-[#F8FAFC] border-r border-slate-200 divide-y divide-slate-200/70"
         >
-          {sidebarItems.map((cat) => {
+          {(sidebarItems || []).map((cat) => {
+            if (!cat || !cat.id) return null;
             const catId = cat.id;
             const catName = cat.name || 'Category';
             const isSelected = selectedId === catId;
@@ -278,7 +279,7 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
-              {visibleProducts.map((product) => {
+              {(visibleProducts || []).map((product) => {
                 if (!product || !product.id) return null;
                 const safeName = product?.name || 'Product';
                 const safeImageUrl = product?.imageUrl || '';

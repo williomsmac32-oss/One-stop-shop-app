@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import express, { type Request, type Response } from 'express';
 import {
   EmailProviderNotConfiguredError,
@@ -29,6 +31,7 @@ import {
   GeminiServiceError,
   generateHelpChatReplyWithGemini,
   generateProductDescriptionWithGemini,
+  streamHelpChatReplyWithGemini,
 } from './geminiService.ts';
 
 export interface ApiRouterDeps {
@@ -609,7 +612,7 @@ export function createMarketplaceApiApp(deps: ApiRouterDeps = {}) {
     }
   });
 
-  // Server-side Gemini Help Center Chat endpoint for Buyer Account tab
+  // Server-side Gemini Help Center Chat endpoint (JSON fallback)
   app.post('/api/ai/help-chat', async (req, res) => {
     try {
       const body = req.body && typeof req.body === 'object' ? req.body : {};
@@ -633,6 +636,81 @@ export function createMarketplaceApiApp(deps: ApiRouterDeps = {}) {
       });
     }
   });
+
+  // Real-time Server-Sent Events (SSE) streaming AI chat endpoint
+  app.post('/api/ai/help-chat/stream', async (req, res) => {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const input = {
+      message: typeof body.message === 'string' ? body.message : '',
+      history: Array.isArray(body.history) ? body.history : [],
+    };
+
+    let headersSent = false;
+    try {
+      const stream = streamHelpChatReplyWithGemini(input);
+      for await (const delta of stream) {
+        if (!headersSent) {
+          res.status(200);
+          res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache, no-transform');
+          res.setHeader('Connection', 'keep-alive');
+          res.setHeader('X-Accel-Buffering', 'no');
+          headersSent = true;
+        }
+        res.write(`data: ${JSON.stringify({ delta })}\n\n`);
+      }
+
+      if (!headersSent) {
+        res.status(200);
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-transform');
+        res.setHeader('Connection', 'keep-alive');
+        headersSent = true;
+      }
+      res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+      res.end();
+    } catch (err) {
+      const statusCode = err instanceof GeminiServiceError ? err.statusCode : 500;
+      const code = err instanceof GeminiServiceError ? err.code : 'AI_CHAT_FAILED';
+      const message =
+        err instanceof GeminiServiceError
+          ? err.message
+          : 'Unable to reach Help Center AI. Please try again.';
+
+      if (!headersSent) {
+        res.status(statusCode).json({ error: message, code });
+        return;
+      }
+      res.write(`data: ${JSON.stringify({ error: message, code })}\n\n`);
+      res.end();
+    }
+  });
+
+  // Download standalone HTML/CSS/JS archive or full source archive
+  const sendZipArchive = (zipFilename: string, res: Response) => {
+    const safeName = path.basename(zipFilename);
+    const publicZip = path.resolve(process.cwd(), 'public', safeName);
+    const distZip = path.resolve(process.cwd(), 'dist', safeName);
+    const zipPath = fs.existsSync(publicZip) ? publicZip : distZip;
+    if (!fs.existsSync(zipPath)) {
+      res.status(404).json({ error: 'Archive not found.' });
+      return;
+    }
+    res.download(zipPath, safeName);
+  };
+
+  app.get('/one-stop-shop-html.zip', (_req, res) =>
+    sendZipArchive('one-stop-shop-html.zip', res)
+  );
+  app.get('/api/download/html-bundle', (_req, res) =>
+    sendZipArchive('one-stop-shop-html.zip', res)
+  );
+  app.get('/one-stop-shop-full-source.zip', (_req, res) =>
+    sendZipArchive('one-stop-shop-full-source.zip', res)
+  );
+  app.get('/api/download/full-source', (_req, res) =>
+    sendZipArchive('one-stop-shop-full-source.zip', res)
+  );
 
   return app;
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Bot, Loader2, MessageCircle, Send, Sparkles, User, X } from 'lucide-react';
-import { GoogleGenAI } from '@google/genai';
+import { buildApiUrl } from '../lib/apiClient';
 
 interface ChatMessage {
   id: string;
@@ -20,7 +20,7 @@ const FALLBACK_REPLY_TEXT =
 const INITIAL_ASSISTANT_MESSAGE: ChatMessage = {
   id: 'welcome',
   role: 'model',
-  text: "Hi! I'm Mark, your ONE STOP SHOP support assistant. Ask me anything about our gadgets, perfumes, body lotions, accessories, or how to order on WhatsApp!",
+  text: "Hey! I'm Mark 😎 Welcome to ONE STOP SHOP! Ask me anything about our gadgets, perfumes, body lotions, accessories, or how to order on WhatsApp.",
 };
 
 function buildAlternatingHistory(
@@ -28,7 +28,7 @@ function buildAlternatingHistory(
 ): Array<{ role: 'user' | 'model'; text: string }> {
   const recent = rawMessages
     .filter((m) => m.id !== 'welcome' && m.text.trim().length > 0)
-    .slice(-MARK_HISTORY_MESSAGES);
+    .slice(-MAX_HISTORY_MESSAGES);
 
   const normalized: Array<{ role: 'user' | 'model'; text: string }> = [];
   for (const item of recent) {
@@ -68,6 +68,13 @@ export const FloatingAiChat: React.FC<FloatingAiChatProps> = ({
   const [sending, setSending] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -81,52 +88,238 @@ export const FloatingAiChat: React.FC<FloatingAiChatProps> = ({
   }, [isOpen]);
 
   useEffect(() => {
-    if (isOpen) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-      const timer = window.setTimeout(() => {
-        inputRef.current?.focus();
-      }, 60);
-      return () => window.clearTimeout(timer);
-    }
+    if (!isOpen) return;
+    const focusTimer = window.setTimeout(() => {
+      inputRef.current?.focus();
+    }, 60);
+    return () => window.clearTimeout(focusTimer);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const scrollTimer = window.setTimeout(() => {
+      messagesEndRef.current?.scrollIntoView({
+        behavior: sending ? 'auto' : 'smooth',
+      });
+    }, 80);
+    return () => window.clearTimeout(scrollTimer);
   }, [isOpen, messages, sending]);
 
   const handleSend = async (e: React.FormEvent) => {
-  e.preventDefault();
-  const trimmed = input.trim();
-  if (!trimmed || sending) return;
+    e.preventDefault();
+    const trimmed = input.trim();
+    if (!trimmed || sending) return;
 
-  const userMsg: ChatMessage = { id: `user-${Date.now()}`, role: 'user', text: trimmed };
-  const history = buildAlternatingHistory(messages);
-  
-  setMessages((prev) => [...prev, userMsg]);
-  setInput('');
-  setSending(true);
+    const userMsg: ChatMessage = {
+      id: `user-${Date.now()}`,
+      role: 'user',
+      text: trimmed,
+    };
+    const history = buildAlternatingHistory(messages);
 
-  try {
-    const apiKey = String(import.meta.env.VITE_GEMINI_API_KEY || '').trim();
-    if (!apiKey) {
-      setMessages((prev) => [...prev, { id: `fallback-${Date.now()}`, role: 'model', text: 'Gemini API key is missing in Vercel. Please add VITE_GEMINI_API_KEY.' }]);
-      return;
+    setMessages((prev) => [...prev, userMsg]);
+    setInput('');
+    setSending(true);
+
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
+    const assistantId = `model-${Date.now()}`;
+    let accumulated = '';
+    let rafId: number | null = null;
+
+    const flushAssistantText = (text: string) => {
+      setMessages((prev) => {
+        const exists = prev.some((m) => m.id === assistantId);
+        if (exists) {
+          return prev.map((m) => (m.id === assistantId ? { ...m, text } : m));
+        }
+        return [...prev, { id: assistantId, role: 'model', text }];
+      });
+    };
+
+    const scheduleFlush = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        if (accumulated.length > 0) {
+          flushAssistantText(accumulated);
+        }
+      });
+    };
+
+    const cancelScheduledFlush = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    };
+
+    const requestJsonFallback = async (): Promise<string> => {
+      const fallbackRes = await fetch(buildApiUrl('/api/ai/help-chat'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: trimmed, history }),
+        signal: controller.signal,
+      });
+      const data = (await fallbackRes.json().catch(() => ({}))) as {
+        reply?: string;
+        error?: string;
+        code?: string;
+      };
+      if (!fallbackRes.ok) {
+        const err = new Error(data.error || `HTTP ${fallbackRes.status}`) as Error & {
+          status?: number;
+          code?: string;
+        };
+        err.status = fallbackRes.status;
+        err.code = data.code;
+        throw err;
+      }
+      return String(data.reply ?? '').trim();
+    };
+
+    try {
+      let receivedStreamText = false;
+
+      try {
+        const streamRes = await fetch(buildApiUrl('/api/ai/help-chat/stream'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: trimmed, history }),
+          signal: controller.signal,
+        });
+
+        const contentType = (streamRes.headers.get('content-type') || '').toLowerCase();
+
+        if (streamRes.ok && contentType.includes('text/event-stream') && streamRes.body) {
+          const reader = streamRes.body.getReader();
+          const decoder = new TextDecoder();
+          let sseBuffer = '';
+
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            sseBuffer += decoder.decode(value, { stream: true });
+
+            const events = sseBuffer.split('\n\n');
+            sseBuffer = events.pop() ?? '';
+
+            for (const eventChunk of events) {
+              for (const rawLine of eventChunk.split('\n')) {
+                const line = rawLine.trim();
+                if (!line.startsWith('data:')) continue;
+                const payloadText = line.slice(5).trim();
+                if (!payloadText) continue;
+
+                let payload: { delta?: string; done?: boolean; error?: string; code?: string };
+                try {
+                  payload = JSON.parse(payloadText) as {
+                    delta?: string;
+                    done?: boolean;
+                    error?: string;
+                    code?: string;
+                  };
+                } catch {
+                  continue;
+                }
+
+                if (payload.error) {
+                  const err = new Error(payload.error) as Error & {
+                    code?: string;
+                    skipJsonFallback?: boolean;
+                  };
+                  err.code = payload.code;
+                  err.skipJsonFallback = payload.code === 'GEMINI_RATE_LIMIT';
+                  throw err;
+                }
+                if (typeof payload.delta === 'string' && payload.delta.length > 0) {
+                  accumulated += payload.delta;
+                  receivedStreamText = true;
+                  scheduleFlush();
+                }
+              }
+            }
+          }
+
+          cancelScheduledFlush();
+          if (accumulated.trim().length > 0) {
+            flushAssistantText(accumulated.trim());
+          }
+        } else if (!streamRes.ok) {
+          const errPayload = (await streamRes.json().catch(() => ({}))) as {
+            error?: string;
+            code?: string;
+          };
+          const err = new Error(errPayload.error || `HTTP ${streamRes.status}`) as Error & {
+            status?: number;
+            code?: string;
+            skipJsonFallback?: boolean;
+          };
+          err.status = streamRes.status;
+          err.code = errPayload.code;
+          err.skipJsonFallback =
+            streamRes.status === 400 ||
+            streamRes.status === 403 ||
+            streamRes.status === 429;
+          throw err;
+        }
+      } catch (streamErr) {
+        cancelScheduledFlush();
+        if (controller.signal.aborted) {
+          return;
+        }
+        const typedErr = streamErr as Error & { skipJsonFallback?: boolean };
+        if (typedErr?.skipJsonFallback) {
+          throw streamErr;
+        }
+        if (receivedStreamText && accumulated.trim().length > 0) {
+          flushAssistantText(accumulated.trim());
+        } else {
+          console.warn('Streaming fallback to JSON endpoint:', streamErr);
+          const replyText = await requestJsonFallback();
+          accumulated = replyText || FALLBACK_REPLY_TEXT;
+          flushAssistantText(accumulated);
+          receivedStreamText = true;
+        }
+      }
+
+      if (accumulated.trim().length === 0) {
+        const replyText = await requestJsonFallback();
+        flushAssistantText(replyText || FALLBACK_REPLY_TEXT);
+      }
+    } catch (err) {
+      cancelScheduledFlush();
+      if (controller.signal.aborted) {
+        return;
+      }
+      const typedErr = err as Error & { status?: number; code?: string };
+      const isRateLimit =
+        typedErr?.status === 429 || typedErr?.code === 'GEMINI_RATE_LIMIT';
+      if (isRateLimit) {
+        console.warn('AI chat rate limit reached:', typedErr.message);
+      } else {
+        console.error('AI Error:', err);
+      }
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `fallback-${Date.now()}`,
+          role: 'model',
+          text: isRateLimit
+            ? "Whew, I'm getting tons of chats right now! 😅 Try again in a bit, or hit us up on WhatsApp and we'll sort you out immediately! 📲"
+            : FALLBACK_REPLY_TEXT,
+        },
+      ]);
+    } finally {
+      cancelScheduledFlush();
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      setSending(false);
     }
-
-    const ai = new GoogleGenAI({ apiKey });
-    const chat = ai.chats.create({
-      model: 'gemini-1.5-flash',
-      config: { systemInstruction: MAX_SYSTEM_PROMPT },
-      history,
-    });
-
-    const response = await chat.sendMessage({ message: trimmed.slice(0, 1000) });
-    const replyText = String(response.text ?? '').trim();
-
-    setMessages((prev) => [...prev, { id: `model-${Date.now()}`, role: 'model', text: replyText || FALLBACK_REPLY_TEXT }]);
-  } catch (err) {
-    console.error("AI Error:", err);
-    setMessages((prev) => [...prev, { id: `fallback-${Date.now()}`, role: 'model', text: FALLBACK_REPLY_TEXT }]);
-  } finally {
-    setSending(false);
-  }
-};
+  };
 
   const fabPositionClass = elevatedBottom
     ? 'bottom-20 right-4 sm:bottom-20 sm:right-6'
@@ -139,8 +332,8 @@ export const FloatingAiChat: React.FC<FloatingAiChatProps> = ({
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          aria-label="Chat with Max, AI Support Assistant"
-          title="Chat with Max"
+          aria-label="Chat with Mark, AI Support Assistant"
+          title="Chat with Mark"
           className={`fixed ${fabPositionClass} z-40 w-14 h-14 rounded-full bg-[#2563EB] hover:bg-[#1E3A8A] text-white border-2 border-white shadow-xl flex items-center justify-center transition-transform active:scale-95 cursor-pointer`}
         >
           <MessageCircle className="w-6 h-6" />
@@ -180,7 +373,7 @@ export const FloatingAiChat: React.FC<FloatingAiChatProps> = ({
                       id="floating-ai-chat-title"
                       className="font-display font-bold text-base truncate flex items-center gap-1.5"
                     >
-                      <span>Max</span>
+                      <span>Mark</span>
                       <Sparkles className="w-3.5 h-3.5 text-[#DBEAFE] shrink-0" />
                     </h2>
                     <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-100 bg-white/15 px-2 py-0.5 rounded-full">
@@ -197,7 +390,7 @@ export const FloatingAiChat: React.FC<FloatingAiChatProps> = ({
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
-                aria-label="Close chat with Max"
+                aria-label="Close chat with Mark"
                 className="p-2 rounded-xl bg-white/15 hover:bg-white/25 text-white transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
@@ -247,7 +440,7 @@ export const FloatingAiChat: React.FC<FloatingAiChatProps> = ({
                   </div>
                   <div className="rounded-2xl rounded-bl-sm bg-slate-100 border border-slate-200/80 px-4 py-2.5 text-xs font-medium text-slate-600 inline-flex items-center gap-2">
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2563EB]" />
-                    <span>Max is typing...</span>
+                    <span>Mark is typing...</span>
                   </div>
                 </div>
               )}
@@ -285,7 +478,7 @@ export const FloatingAiChat: React.FC<FloatingAiChatProps> = ({
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   disabled={sending}
-                  placeholder="Message Max..."
+                  placeholder="Message Mark..."
                   maxLength={1000}
                   className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE] disabled:bg-slate-50"
                 />

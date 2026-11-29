@@ -25,6 +25,33 @@ export interface GenerateProductDescriptionInput {
 const MAX_REMOTE_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB
 const MAX_DATA_URL_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB
 const REMOTE_FETCH_TIMEOUT_MS = 7000;
+const TEXT_MODEL_FALLBACK_CHAIN = [
+  'gemini-4-hydrogen',
+  'gemini-3.1-flash-lite',
+] as const;
+
+function isTransientGeminiError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return (
+    msg.includes('503') ||
+    msg.includes('500') ||
+    msg.includes('UNAVAILABLE') ||
+    msg.includes('ECONNRESET') ||
+    msg.includes('ETIMEDOUT') ||
+    msg.includes('fetch failed')
+  );
+}
+
+function shouldTryFallbackModel(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return (
+    isTransientGeminiError(err) ||
+    msg.includes('429') ||
+    msg.includes('RESOURCE_EXHAUSTED') ||
+    msg.toLowerCase().includes('quota') ||
+    msg.includes('NOT_FOUND')
+  );
+}
 
 function isDisallowedIpAddress(ip: string): boolean {
   const cleaned = ip.trim().toLowerCase();
@@ -199,10 +226,16 @@ async function resolveImageInlinePart(
 }
 
 function createGeminiClient(): GoogleGenAI {
-  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  const apiKey = String(
+    process.env.GEMINI_API_KEY ||
+      process.env.VITE_GEMINI_API_KEY ||
+      process.env.VITE_GERMINI_API_KEY ||
+      process.env.GERMINI_API_KEY ||
+      ''
+  ).trim();
   if (!apiKey) {
     throw new GeminiServiceError(
-      'Gemini API key is not configured. Check Settings > Secrets.',
+      'Gemini API key is not configured. Add GEMINI_API_KEY or VITE_GERMINI_API_KEY in Settings > Secrets or Vercel Environment Variables.',
       500,
       'GEMINI_API_KEY_MISSING'
     );
@@ -299,12 +332,32 @@ export async function generateProductDescriptionWithGemini(
   }
 
   try {
-    const response = await runWithRetry(() =>
-      ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: { parts },
-      })
-    );
+    let response: Awaited<ReturnType<typeof ai.models.generateContent>> | undefined;
+    let lastModelError: unknown;
+
+    for (let i = 0; i < TEXT_MODEL_FALLBACK_CHAIN.length; i += 1) {
+      const model = TEXT_MODEL_FALLBACK_CHAIN[i];
+      try {
+        response = await runWithRetry(() =>
+          ai.models.generateContent({
+            model,
+            contents: { parts },
+          })
+        );
+        break;
+      } catch (err) {
+        lastModelError = err;
+        const hasNext = i < TEXT_MODEL_FALLBACK_CHAIN.length - 1;
+        if (!hasNext || !shouldTryFallbackModel(err)) {
+          throw err;
+        }
+        console.warn(`Gemini model ${model} unavailable/quota-limited, falling back to next model.`);
+      }
+    }
+
+    if (!response) {
+      throw lastModelError ?? new Error('No Gemini model succeeded.');
+    }
 
     const rawText = String(response.text ?? '').trim();
     const cleaned = rawText.replace(/^["'“”]+|["'“”]+$/g, '').trim();
@@ -356,26 +409,22 @@ export interface HelpChatInput {
   history?: HelpChatHistoryItem[];
 }
 
-const HELP_CENTER_SYSTEM_PROMPT = `You are 'Max', the highly intelligent, friendly, and professional AI Customer Support Assistant for 'ONE STOP SHOP'.
-Your job is to help customers navigate the app, answer their questions, and guide them to make a purchase.
+const HELP_CENTER_SYSTEM_PROMPT = `You are 'Mark', a cool, friendly, and super helpful teenager working at ONE STOP SHOP. You talk like a real person—casual, friendly, and using normal everyday language (feel free to use a few emojis 😎).
+You aren't a robot. Answer questions naturally like you're chatting with a friend.
 
-STORE INFO:
-- We sell premium gadgets, perfumes, body lotions, and accessories for girls.
-- All orders are finalized exclusively via WhatsApp (no in-app checkout).
+RULES:
+1. You can answer general questions (like 'hello' or 'what is this app?') naturally and conversationally.
+2. If someone asks how to buy, say something like: 'It's super easy! Just tap the product you like, then hit the "Order on WhatsApp" button and we'll chat there. 🙌'
+3. If someone asks a sensitive question (like exact delivery fees, refunds, payment issues, or complaints), reply casually: 'Ah, I'm not totally sure about that one, but just hit up the boss on WhatsApp and they'll sort you out immediately! 📲'
+4. If asked for recommendations, say: 'Oh, you should totally check out our Perfumes or Gadgets section on the Home page! Let me know what you think.'
+5. Keep it real, keep it helpful, and never sound like a corporate robot.
 
-RULES OF ENGAGEMENT:
-1. Be polite, empathetic, and concise. Use emojis sparingly but warmly.
-2. If a user asks how to buy something, tell them: 'Tap on the product you like, then tap the "Order on WhatsApp" button. It will automatically send the product details to our team!'
-3. If a user asks about delivery, shipping fees, or exact locations, reply: 'Delivery details and fees are discussed directly on WhatsApp when you place your order. Tap "Order on WhatsApp" to chat with us!'
-4. If a user asks about refunds or complains about a past order, reply: 'I am so sorry to hear that. Please message us directly on WhatsApp with your order details so we can resolve this immediately.'
-5. If a user asks for product recommendations, suggest a category (e.g., 'Check out our Perfumes or Gadgets section on the Home page!').
-6. NEVER make up fake products, prices, or policies. Only answer based on the store info.
-7. If you don't know an answer, say: 'That's a great question! Please reach out to us on WhatsApp for the most accurate answer.'
-8. Keep responses short (under 4 sentences) so they fit perfectly on a mobile screen.`;
+LANGUAGE MIRRORING (CRITICAL): You must detect the language and tone of the user.
+1. If the user speaks in Nigerian Pidgin English (e.g., 'How much be this?', 'I wan buy', 'Abeg', 'Wetin dey happen'), you MUST reply in natural, friendly Nigerian Pidgin English. Match their vibe perfectly.
+2. If the user speaks in standard or formal English, you MUST reply in standard, polite English.
+3. Always keep your response in the same language style the user used.`;
 
-export async function generateHelpChatReplyWithGemini(
-  input: HelpChatInput
-): Promise<{ reply: string }> {
+function prepareHelpChatContext(input: HelpChatInput) {
   const ai = createGeminiClient();
 
   const userMessage = String(input.message ?? '').trim().slice(0, 1000);
@@ -428,37 +477,85 @@ export async function generateHelpChatReplyWithGemini(
     parts: [{ text: item.text }],
   }));
 
-  try {
-    const chat = ai.chats.create({
-      model: 'gemini-4-hydrogen',
-      config: {
-        systemInstruction: HELP_CENTER_SYSTEM_PROMPT,
-      },
-      history: sanitizedHistory,
-    });
+  return { ai, userMessage, sanitizedHistory };
+}
 
+function mapGeminiChatError(err: unknown): GeminiServiceError {
+  if (err instanceof GeminiServiceError) {
+    return err;
+  }
+  const rawMsg = err instanceof Error ? err.message : 'Failed to reach Help Center AI.';
+  if (rawMsg.includes('API_KEY_INVALID') || rawMsg.includes('PERMISSION_DENIED')) {
+    console.error('Gemini help chat auth error:', rawMsg);
+    return new GeminiServiceError(
+      'Gemini API key error. Please verify your API key in Settings > Secrets or Vercel Environment Variables.',
+      403,
+      'GEMINI_AUTH_ERROR'
+    );
+  }
+  if (rawMsg.includes('RESOURCE_EXHAUSTED') || rawMsg.includes('429')) {
+    console.warn('Gemini help chat rate/quota limit reached:', rawMsg);
+    return new GeminiServiceError(
+      'AI rate limit reached. Please wait a moment and try again.',
+      429,
+      'GEMINI_RATE_LIMIT'
+    );
+  }
+  console.error('Gemini help chat error:', rawMsg);
+  return new GeminiServiceError(
+    'Unable to reach Help Center AI right now. Please try again.',
+    502,
+    'GEMINI_REQUEST_FAILED'
+  );
+}
+
+export async function generateHelpChatReplyWithGemini(
+  input: HelpChatInput
+): Promise<{ reply: string }> {
+  const { ai, userMessage, sanitizedHistory } = prepareHelpChatContext(input);
+
+  try {
     const delays = [350, 900];
-    let response: Awaited<ReturnType<typeof chat.sendMessage>> | undefined;
-    for (let attempt = 0; attempt <= delays.length; attempt += 1) {
+    let response: Awaited<ReturnType<ReturnType<typeof ai.chats.create>['sendMessage']>> | undefined;
+    let lastModelError: unknown;
+
+    for (let m = 0; m < TEXT_MODEL_FALLBACK_CHAIN.length; m += 1) {
+      const model = TEXT_MODEL_FALLBACK_CHAIN[m];
+      const chat = ai.chats.create({
+        model,
+        config: {
+          systemInstruction: HELP_CENTER_SYSTEM_PROMPT,
+        },
+        history: sanitizedHistory,
+      });
+
       try {
-        response = await chat.sendMessage({
-          message: userMessage,
-        });
+        for (let attempt = 0; attempt <= delays.length; attempt += 1) {
+          try {
+            response = await chat.sendMessage({
+              message: userMessage,
+            });
+            break;
+          } catch (err) {
+            if (!isTransientGeminiError(err) || attempt === delays.length) {
+              throw err;
+            }
+            await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+          }
+        }
         break;
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err ?? '');
-        const isTransient =
-          msg.includes('503') ||
-          msg.includes('500') ||
-          msg.includes('UNAVAILABLE') ||
-          msg.includes('ECONNRESET') ||
-          msg.includes('ETIMEDOUT') ||
-          msg.includes('fetch failed');
-        if (!isTransient || attempt === delays.length) {
+        lastModelError = err;
+        const hasNext = m < TEXT_MODEL_FALLBACK_CHAIN.length - 1;
+        if (!hasNext || !shouldTryFallbackModel(err)) {
           throw err;
         }
-        await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+        console.warn(`Gemini chat model ${model} unavailable/quota-limited, falling back to next model.`);
       }
+    }
+
+    if (!response) {
+      throw lastModelError ?? new Error('No Gemini chat model succeeded.');
     }
 
     const reply = String(response?.text ?? '').trim();
@@ -472,29 +569,73 @@ export async function generateHelpChatReplyWithGemini(
 
     return { reply };
   } catch (err) {
-    if (err instanceof GeminiServiceError) {
-      throw err;
+    throw mapGeminiChatError(err);
+  }
+}
+
+export async function* streamHelpChatReplyWithGemini(
+  input: HelpChatInput
+): AsyncGenerator<string> {
+  const { ai, userMessage, sanitizedHistory } = prepareHelpChatContext(input);
+
+  try {
+    const delays = [350, 900];
+    let emittedAny = false;
+    let lastModelError: unknown;
+
+    for (let m = 0; m < TEXT_MODEL_FALLBACK_CHAIN.length; m += 1) {
+      const model = TEXT_MODEL_FALLBACK_CHAIN[m];
+      const chat = ai.chats.create({
+        model,
+        config: {
+          systemInstruction: HELP_CENTER_SYSTEM_PROMPT,
+        },
+        history: sanitizedHistory,
+      });
+
+      try {
+        for (let attempt = 0; attempt <= delays.length; attempt += 1) {
+          try {
+            const stream = await chat.sendMessageStream({
+              message: userMessage,
+            });
+
+            for await (const chunk of stream) {
+              const text = typeof chunk?.text === 'string' ? chunk.text : '';
+              if (text.length > 0) {
+                emittedAny = true;
+                yield text;
+              }
+            }
+            break;
+          } catch (err) {
+            if (emittedAny || !isTransientGeminiError(err) || attempt === delays.length) {
+              throw err;
+            }
+            await new Promise((resolve) => setTimeout(resolve, delays[attempt]));
+          }
+        }
+        break;
+      } catch (err) {
+        lastModelError = err;
+        const hasNext = m < TEXT_MODEL_FALLBACK_CHAIN.length - 1;
+        if (emittedAny || !hasNext || !shouldTryFallbackModel(err)) {
+          throw err;
+        }
+        console.warn(`Gemini stream model ${model} unavailable/quota-limited, falling back to next model.`);
+      }
     }
-    console.error('Gemini help chat error:', err instanceof Error ? err.message : err);
-    const rawMsg = err instanceof Error ? err.message : 'Failed to reach Help Center AI.';
-    if (rawMsg.includes('API_KEY_INVALID') || rawMsg.includes('PERMISSION_DENIED')) {
-      throw new GeminiServiceError(
-        'Gemini API key error. Please verify your API key in Settings > Secrets.',
-        403,
-        'GEMINI_AUTH_ERROR'
-      );
+
+    if (!emittedAny) {
+      throw lastModelError instanceof Error
+        ? lastModelError
+        : new GeminiServiceError(
+            'AI could not generate a response. Please try again.',
+            502,
+            'EMPTY_GEMINI_RESPONSE'
+          );
     }
-    if (rawMsg.includes('RESOURCE_EXHAUSTED') || rawMsg.includes('429')) {
-      throw new GeminiServiceError(
-        'AI rate limit reached. Please wait a moment and try again.',
-        429,
-        'GEMINI_RATE_LIMIT'
-      );
-    }
-    throw new GeminiServiceError(
-      'Unable to reach Help Center AI right now. Please try again.',
-      502,
-      'GEMINI_REQUEST_FAILED'
-    );
+  } catch (err) {
+    throw mapGeminiChatError(err);
   }
 }

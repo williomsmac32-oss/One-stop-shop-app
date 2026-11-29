@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  Download,
   FileText,
   Image as ImageIcon,
   Loader2,
@@ -2408,6 +2409,36 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         {/* ================================================================ */}
         {activeTab === 'settings' && (
           <div className="space-y-6 max-w-4xl">
+            {/* DOWNLOADABLE SOURCE CODE ARCHIVES */}
+            <div className="rounded-2xl border border-[#BFDBFE] bg-[#EFF6FF] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <h2 className="font-display font-bold text-base text-[#1E3A8A]">
+                  Download Store Source Code
+                </h2>
+                <p className="text-xs text-slate-600">
+                  Download the complete full-stack React + Express + Firebase project (all folders &amp; subfolders) or the standalone HTML/CSS/JS bundle.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <a
+                  href={buildApiUrl('/one-stop-shop-full-source.zip')}
+                  download="one-stop-shop-full-source.zip"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] text-white text-xs font-semibold transition-colors"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Full Source (.zip)</span>
+                </a>
+                <a
+                  href={buildApiUrl('/one-stop-shop-html.zip')}
+                  download="one-stop-shop-html.zip"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-[#1E3A8A] border border-[#BFDBFE] text-xs font-semibold transition-colors"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>HTML/CSS/JS (.zip)</span>
+                </a>
+              </div>
+            </div>
+
             {/* SECTION 0: STORE CONTACT / WHATSAPP SETTINGS */}
             <form
               onSubmit={async (e) => {

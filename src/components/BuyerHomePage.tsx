@@ -66,6 +66,7 @@ const BannerSlideCard: React.FC<{ banner: BannerSlideItem }> = ({ banner }) => {
         <img
           src={safeImageUrl}
           alt={safeTitle}
+          loading="lazy"
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
           className="absolute inset-0 w-full h-full object-cover"
@@ -433,7 +434,7 @@ export const BuyerHomePage: React.FC<BuyerHomePageProps> = ({
                   }
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs font-medium text-[#0F172A] focus:outline-none focus:border-[#2563EB] cursor-pointer"
                 >
-                  {CONDITION_OPTIONS.map((cond) => (
+                  {(CONDITION_OPTIONS || []).map((cond) => (
                     <option key={cond} value={cond}>
                       {cond === 'all' ? 'All Conditions' : cond}
                     </option>
@@ -540,7 +541,8 @@ export const BuyerHomePage: React.FC<BuyerHomePageProps> = ({
               </span>
             </button>
 
-            {activeCategories.map((cat) => {
+            {(activeCategories || []).map((cat) => {
+              if (!cat || !cat.id) return null;
               const active = selectedCategoryId === cat.id;
               const count = countsByCategory[cat.id] || 0;
               const safeCatImage = sanitizeSafeImageUrl(cat.imageUrl || '');
@@ -637,16 +639,19 @@ export const BuyerHomePage: React.FC<BuyerHomePageProps> = ({
                 </div>
               ) : (
                 <div className="grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
-                  {displayProducts.map((product) => (
-                    <ProductCard
-                      key={product.id}
-                      product={product}
-                      displayCurrency={displayCurrency}
-                      isFavorite={safeFavoriteIds.includes(product.id)}
-                      onToggleFavorite={onToggleFavorite}
-                      onViewProduct={onViewProduct}
-                    />
-                  ))}
+                  {(displayProducts || []).map((product) => {
+                    if (!product || !product.id) return null;
+                    return (
+                      <ProductCard
+                        key={product.id}
+                        product={product}
+                        displayCurrency={displayCurrency}
+                        isFavorite={safeFavoriteIds.includes(product.id)}
+                        onToggleFavorite={onToggleFavorite}
+                        onViewProduct={onViewProduct}
+                      />
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -677,16 +682,19 @@ export const BuyerHomePage: React.FC<BuyerHomePageProps> = ({
               </div>
 
               <div className="grid grid-cols-2 gap-3 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
-                {uniqueProducts.map((product) => (
-                  <ProductCard
-                    key={product.id}
-                    product={product}
-                    displayCurrency={displayCurrency}
-                    isFavorite={safeFavoriteIds.includes(product.id)}
-                    onToggleFavorite={onToggleFavorite}
-                    onViewProduct={onViewProduct}
-                  />
-                ))}
+                {(uniqueProducts || []).map((product) => {
+                  if (!product || !product.id) return null;
+                  return (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      displayCurrency={displayCurrency}
+                      isFavorite={safeFavoriteIds.includes(product.id)}
+                      onToggleFavorite={onToggleFavorite}
+                      onViewProduct={onViewProduct}
+                    />
+                  );
+                })}
               </div>
             </section>
           )}
