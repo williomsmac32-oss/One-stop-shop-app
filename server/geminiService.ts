@@ -198,12 +198,8 @@ async function resolveImageInlinePart(
   return null;
 }
 
-export async function generateProductDescriptionWithGemini(
-  input: GenerateProductDescriptionInput
-): Promise<{ description: string }> {
-  const apiKey = String(
-    process.env.GEMINI_API_KEY || process.env.API_KEY || ''
-  ).trim();
+function createGeminiClient(): GoogleGenAI {
+  const apiKey = String(process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     throw new GeminiServiceError(
       'Gemini API key is not configured. Check Settings > Secrets.',
@@ -211,6 +207,20 @@ export async function generateProductDescriptionWithGemini(
       'GEMINI_API_KEY_MISSING'
     );
   }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+export async function generateProductDescriptionWithGemini(
+  input: GenerateProductDescriptionInput
+): Promise<{ description: string }> {
+  const ai = createGeminiClient();
 
   const title = String(input.title ?? '').trim().slice(0, 160);
   const currentDescription = String(input.currentDescription ?? '').trim().slice(0, 2000);
@@ -246,15 +256,6 @@ export async function generateProductDescriptionWithGemini(
       'MISSING_PRODUCT_CONTEXT'
     );
   }
-
-  const ai = new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
 
   const safeTitle = title || 'Untitled Product';
   const safeNotes = currentDescription || 'None';
@@ -375,16 +376,7 @@ RULES OF ENGAGEMENT:
 export async function generateHelpChatReplyWithGemini(
   input: HelpChatInput
 ): Promise<{ reply: string }> {
-  const apiKey = String(
-    process.env.GEMINI_API_KEY || process.env.API_KEY || ''
-  ).trim();
-  if (!apiKey) {
-    throw new GeminiServiceError(
-      'Gemini API key is not configured. Check Settings > Secrets.',
-      500,
-      'GEMINI_API_KEY_MISSING'
-    );
-  }
+  const ai = createGeminiClient();
 
   const userMessage = String(input.message ?? '').trim().slice(0, 1000);
   if (!userMessage) {
@@ -435,15 +427,6 @@ export async function generateHelpChatReplyWithGemini(
     role: item.role,
     parts: [{ text: item.text }],
   }));
-
-  const ai = new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
 
   try {
     const chat = ai.chats.create({

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { GoogleGenAI } from '@google/genai';
 import { Bot, Loader2, MessageCircle, Send, Sparkles, User, X } from 'lucide-react';
+import { buildApiUrl } from '../lib/apiClient';
 
 interface ChatMessage {
   id: string;
@@ -23,26 +23,9 @@ const INITIAL_ASSISTANT_MESSAGE: ChatMessage = {
   text: "Hi! I'm Max, your ONE STOP SHOP support assistant. Ask me anything about our gadgets, perfumes, body lotions, accessories, or how to order on WhatsApp!",
 };
 
-const MAX_SYSTEM_PROMPT = `You are 'Max', the highly intelligent, friendly, and professional AI Customer Support Assistant for 'ONE STOP SHOP'.
-Your job is to help customers navigate the app, answer their questions, and guide them to make a purchase.
-
-STORE INFO:
-- We sell premium gadgets, perfumes, body lotions, and accessories for girls.
-- All orders are finalized exclusively via WhatsApp (no in-app checkout).
-
-RULES OF ENGAGEMENT:
-1. Be polite, empathetic, and concise. Use emojis sparingly but warmly.
-2. If a user asks how to buy something, tell them: 'Tap on the product you like, then tap the "Order on WhatsApp" button. It will automatically send the product details to our team!'
-3. If a user asks about delivery, shipping fees, or exact locations, reply: 'Delivery details and fees are discussed directly on WhatsApp when you place your order. Tap "Order on WhatsApp" to chat with us!'
-4. If a user asks about refunds or complains about a past order, reply: 'I am so sorry to hear that. Please message us directly on WhatsApp with your order details so we can resolve this immediately.'
-5. If a user asks for product recommendations, suggest a category (e.g., 'Check out our Perfumes or Gadgets section on the Home page!').
-6. NEVER make up fake products, prices, or policies. Only answer based on the store info.
-7. If you don't know an answer, say: 'That's a great question! Please reach out to us on WhatsApp for the most accurate answer.'
-8. Keep responses short (under 4 sentences) so they fit perfectly on a mobile screen.`;
-
 function buildAlternatingHistory(
   rawMessages: ChatMessage[]
-): Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> {
+): Array<{ role: 'user' | 'model'; text: string }> {
   const recent = rawMessages
     .filter((m) => m.id !== 'welcome' && m.text.trim().length > 0)
     .slice(-MAX_HISTORY_MESSAGES);
@@ -71,10 +54,7 @@ function buildAlternatingHistory(
     normalized.pop();
   }
 
-  return normalized.map((item) => ({
-    role: item.role,
-    parts: [{ text: item.text }],
-  }));
+  return normalized;
 }
 
 export const FloatingAiChat: React.FC<FloatingAiChatProps> = ({
@@ -127,34 +107,27 @@ export const FloatingAiChat: React.FC<FloatingAiChatProps> = ({
     setSending(true);
 
     try {
-      const apiKey = String(import.meta.env.VITE_GEMINI_API_KEY || '').trim();
-      if (!apiKey) {
-        console.error('AI Error: VITE_GEMINI_API_KEY is missing.');
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `fallback-${Date.now()}`,
-            role: 'model',
-            text: 'Gemini API key is missing in VITE_GEMINI_API_KEY. Please configure it in your environment variables, or chat with us directly on WhatsApp!',
-          },
-        ]);
-        return;
+      const response = await fetch(buildApiUrl('/api/ai/help-chat'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          message: trimmed.slice(0, 1000),
+          history,
+        }),
+      });
+
+      const data = (await response.json().catch(() => ({}))) as {
+        reply?: string;
+        error?: string;
+      };
+
+      if (!response.ok) {
+        throw new Error(data.error || FALLBACK_REPLY_TEXT);
       }
 
-      const ai = new GoogleGenAI({ apiKey });
-      const chat = ai.chats.create({
-        model: 'gemini-4-hydrogen',
-        config: {
-          systemInstruction: MAX_SYSTEM_PROMPT,
-        },
-        history,
-      });
-
-      const response = await chat.sendMessage({
-        message: trimmed.slice(0, 1000),
-      });
-
-      const replyText = String(response.text ?? '').trim();
+      const replyText = String(data.reply ?? '').trim();
       setMessages((prev) => [
         ...prev,
         {
@@ -165,12 +138,16 @@ export const FloatingAiChat: React.FC<FloatingAiChatProps> = ({
       ]);
     } catch (err) {
       console.error('AI Error:', err);
+      const errMessage =
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : FALLBACK_REPLY_TEXT;
       setMessages((prev) => [
         ...prev,
         {
           id: `fallback-${Date.now()}`,
           role: 'model',
-          text: FALLBACK_REPLY_TEXT,
+          text: errMessage,
         },
       ]);
     } finally {
