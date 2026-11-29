@@ -360,6 +360,17 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
+    const handleProductBack = () => {
+      if (screen === 'product-detail') {
+        setScreen('buyer-home');
+      }
+    };
+
+    window.addEventListener('popstate', handleProductBack);
+    return () => window.removeEventListener('popstate', handleProductBack);
+  }, [screen]);
+
+  useEffect(() => {
     if (screen === 'admin-console' && (!adminAuthed || !isAdminSessionAuthenticated())) {
       safeRemoveSession(ADMIN_SCREEN_STORAGE_KEY);
       setAdminAuthed(false);
@@ -524,6 +535,11 @@ function AppContent() {
   };
 
   const handleViewProduct = (product: Product) => {
+    try {
+      window.history.pushState({ screen: 'product-detail' }, '');
+    } catch {
+      // Ignore history restrictions
+    }
     setSelectedProduct(product);
     setScreen('product-detail');
     window.scrollTo(0, 0);

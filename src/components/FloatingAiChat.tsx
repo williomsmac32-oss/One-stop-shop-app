@@ -361,7 +361,11 @@ export const FloatingAiChat: React.FC<FloatingAiChatProps> = ({
             <div className="shrink-0 px-5 py-4 bg-[#2563EB] text-white flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="relative w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                  <Bot className="w-5 h-5 text-white" />
+                  <img
+                    src="https://api.dicebear.com/7.x/adventurer/png?seed=Jack&backgroundColor=b6e3f4"
+                    alt="Mark"
+                    className="w-10 h-10 rounded-xl object-cover bg-white"
+                  />
                   <span
                     aria-hidden="true"
                     className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#2563EB]"
@@ -409,9 +413,11 @@ export const FloatingAiChat: React.FC<FloatingAiChatProps> = ({
                     }`}
                   >
                     {!isUser && (
-                      <div className="w-7 h-7 rounded-lg bg-slate-100 border border-slate-200 text-[#2563EB] flex items-center justify-center shrink-0">
-                        <Bot className="w-4 h-4" />
-                      </div>
+                      <img
+                        src="https://api.dicebear.com/7.x/adventurer/png?seed=Jack&backgroundColor=b6e3f4"
+                        alt="Mark"
+                        className="w-7 h-7 rounded-lg object-cover shrink-0 bg-white border border-slate-200"
+                      />
                     )}
 
                     <div
@@ -435,9 +441,11 @@ export const FloatingAiChat: React.FC<FloatingAiChatProps> = ({
 
               {sending && (
                 <div className="flex items-end gap-2.5 justify-start">
-                  <div className="w-7 h-7 rounded-lg bg-slate-100 border border-slate-200 text-[#2563EB] flex items-center justify-center shrink-0">
-                    <Bot className="w-4 h-4" />
-                  </div>
+                  <img
+                    src="https://api.dicebear.com/7.x/adventurer/png?seed=Jack&backgroundColor=b6e3f4"
+                    alt="Mark"
+                    className="w-7 h-7 rounded-lg object-cover shrink-0 bg-white border border-slate-200"
+                  />
                   <div className="rounded-2xl rounded-bl-sm bg-slate-100 border border-slate-200/80 px-4 py-2.5 text-xs font-medium text-slate-600 inline-flex items-center gap-2">
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2563EB]" />
                     <span>Mark is typing...</span>
