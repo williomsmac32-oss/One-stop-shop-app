@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Bot, Loader2, MessageCircle, Send, Sparkles, User, X } from 'lucide-react';
-import { buildApiUrl } from '../lib/apiClient';
+import { GoogleGenAI } from '@google/genai';
 
 interface ChatMessage {
   id: string;
@@ -91,69 +91,42 @@ export const FloatingAiChat: React.FC<FloatingAiChatProps> = ({
   }, [isOpen, messages, sending]);
 
   const handleSend = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = input.trim();
-    if (!trimmed || sending) return;
+  e.preventDefault();
+  const trimmed = input.trim();
+  if (!trimmed || sending) return;
 
-    const userMsg: ChatMessage = {
-      id: `user-${Date.now()}`,
-      role: 'user',
-      text: trimmed,
-    };
+  const userMsg: ChatMessage = { id: `user-${Date.now()}`, role: 'user', text: trimmed };
+  const history = buildAlternatingHistory(messages);
+  
+  setMessages((prev) => [...prev, userMsg]);
+  setInput('');
+  setSending(true);
 
-    const history = buildAlternatingHistory(messages);
-    setMessages((prev) => [...prev, userMsg]);
-    setInput('');
-    setSending(true);
-
-    try {
-      const response = await fetch(buildApiUrl('/api/ai/help-chat'), {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          message: trimmed.slice(0, 1000),
-          history,
-        }),
-      });
-
-      const data = (await response.json().catch(() => ({}))) as {
-        reply?: string;
-        error?: string;
-      };
-
-      if (!response.ok) {
-        throw new Error(data.error || FALLBACK_REPLY_TEXT);
-      }
-
-      const replyText = String(data.reply ?? '').trim();
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `model-${Date.now()}`,
-          role: 'model',
-          text: replyText || FALLBACK_REPLY_TEXT,
-        },
-      ]);
-    } catch (err) {
-      console.error('AI Error:', err);
-      const errMessage =
-        err instanceof Error && err.message.trim()
-          ? err.message.trim()
-          : FALLBACK_REPLY_TEXT;
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `fallback-${Date.now()}`,
-          role: 'model',
-          text: errMessage,
-        },
-      ]);
-    } finally {
-      setSending(false);
+  try {
+    const apiKey = String(import.meta.env.VITE_GEMINI_API_KEY || '').trim();
+    if (!apiKey) {
+      setMessages((prev) => [...prev, { id: `fallback-${Date.now()}`, role: 'model', text: 'Gemini API key is missing in Vercel. Please add VITE_GEMINI_API_KEY.' }]);
+      return;
     }
-  };
+
+    const ai = new GoogleGenAI({ apiKey });
+    const chat = ai.chats.create({
+      model: 'gemini-1.5-flash',
+      config: { systemInstruction: MAX_SYSTEM_PROMPT },
+      history,
+    });
+
+    const response = await chat.sendMessage({ message: trimmed.slice(0, 1000) });
+    const replyText = String(response.text ?? '').trim();
+
+    setMessages((prev) => [...prev, { id: `model-${Date.now()}`, role: 'model', text: replyText || FALLBACK_REPLY_TEXT }]);
+  } catch (err) {
+    console.error("AI Error:", err);
+    setMessages((prev) => [...prev, { id: `fallback-${Date.now()}`, role: 'model', text: FALLBACK_REPLY_TEXT }]);
+  } finally {
+    setSending(false);
+  }
+};
 
   const fabPositionClass = elevatedBottom
     ? 'bottom-20 right-4 sm:bottom-20 sm:right-6'
