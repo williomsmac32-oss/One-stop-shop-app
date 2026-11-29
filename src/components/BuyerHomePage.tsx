@@ -543,6 +543,7 @@ export const BuyerHomePage: React.FC<BuyerHomePageProps> = ({
             {activeCategories.map((cat) => {
               const active = selectedCategoryId === cat.id;
               const count = countsByCategory[cat.id] || 0;
+              const safeCatImage = sanitizeSafeImageUrl(cat.imageUrl || '');
               return (
                 <button
                   key={cat.id}
@@ -554,10 +555,10 @@ export const BuyerHomePage: React.FC<BuyerHomePageProps> = ({
                       : 'border-slate-200 bg-white text-[#0F172A] hover:border-[#BFDBFE]'
                   }`}
                 >
-                  {cat.imageUrl ? (
-                    <span className="w-6 h-6 rounded-lg overflow-hidden bg-[#EFF6FF] shrink-0">
+                  {safeCatImage ? (
+                    <span className="w-6 h-6 rounded-full overflow-hidden bg-[#EFF6FF] border border-slate-200 shrink-0">
                       <ProductImage
-                        src={cat.imageUrl}
+                        src={safeCatImage}
                         alt={cat.name || 'Category'}
                         className="w-full h-full object-cover"
                       />

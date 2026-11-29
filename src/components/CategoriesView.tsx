@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Heart, Package } from 'lucide-react';
+import { Heart, Package, Tag } from 'lucide-react';
 import type { Category, CurrencyCode, Product } from '../types/marketplace';
-import { formatPrice } from '../utils/formatters';
+import { formatPrice, sanitizeSafeImageUrl } from '../utils/formatters';
 import { CategoryIcon } from './CategoryIcon';
 import { ProductImage } from './CampusMarketLogo';
 
@@ -19,6 +19,7 @@ interface SidebarCategoryItem {
   id: string;
   name: string;
   iconName: string;
+  imageUrl?: string;
   slug?: string;
 }
 
@@ -97,6 +98,7 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({
         id: c.id,
         name: c.name,
         iconName: c.iconName || 'Package',
+        imageUrl: sanitizeSafeImageUrl(c.imageUrl || ''),
         slug: c.slug,
       })),
     ];
@@ -205,16 +207,30 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({
                   />
                 )}
                 <span
-                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                    isSelected
-                      ? 'bg-white/20 text-white'
-                      : 'bg-white text-[#1E3A8A] border border-slate-200/80'
+                  className={`w-9 h-9 rounded-full overflow-hidden flex items-center justify-center shrink-0 ${
+                    cat.imageUrl
+                      ? 'bg-white border border-slate-200'
+                      : isSelected
+                        ? 'bg-white/20 text-white'
+                        : 'bg-white text-[#1E3A8A] border border-slate-200/80'
                   }`}
                 >
-                  <CategoryIcon
-                    name={cat.iconName || 'Package'}
-                    className="w-4 h-4"
-                  />
+                  {cat.imageUrl ? (
+                    <ProductImage
+                      src={cat.imageUrl}
+                      alt={catName}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : cat.id === 'all' ? (
+                    <CategoryIcon
+                      name={cat.iconName || 'Package'}
+                      className="w-4 h-4"
+                    />
+                  ) : cat.id === 'uncategorized' ? (
+                    <Package className="w-4 h-4" />
+                  ) : (
+                    <Tag className="w-4 h-4" />
+                  )}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="font-display text-xs sm:text-sm leading-snug line-clamp-2">

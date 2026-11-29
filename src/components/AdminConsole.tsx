@@ -177,8 +177,14 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
   // Tab 3: Categories state
   const [newCatName, setNewCatName] = useState('');
+  const [newCatImageUrl, setNewCatImageUrl] = useState('');
+  const [uploadingCatImage, setUploadingCatImage] = useState(false);
+  const catImageFileInputRef = useRef<HTMLInputElement | null>(null);
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [editingCategoryName, setEditingCategoryName] = useState('');
+  const [editingCategoryImageUrl, setEditingCategoryImageUrl] = useState('');
+  const [uploadingEditCatImage, setUploadingEditCatImage] = useState(false);
+  const editCatImageFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [newBannerTitle, setNewBannerTitle] = useState('');
   const [newBannerSubtitle, setNewBannerSubtitle] = useState('');
@@ -372,6 +378,52 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       showToast('Upload failed. Please try again.', 'error');
     } finally {
       setUploadingProductImage(false);
+    }
+  };
+
+  const handleCatImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingCatImage(true);
+    setFeedback(null);
+    try {
+      const url = await uploadProductImage(file);
+      setNewCatImageUrl(url);
+      showToast('Category image uploaded!', 'success');
+    } catch (err) {
+      console.error('Category image upload error:', err);
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'ImgBB image upload failed. Please try again or paste an image URL.';
+      setFeedback({ type: 'error', text: msg });
+      showToast('Upload failed. Please try again.', 'error');
+    } finally {
+      setUploadingCatImage(false);
+    }
+  };
+
+  const handleEditCatImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingEditCatImage(true);
+    setFeedback(null);
+    try {
+      const url = await uploadProductImage(file);
+      setEditingCategoryImageUrl(url);
+      showToast('Category image uploaded!', 'success');
+    } catch (err) {
+      console.error('Edit category image upload error:', err);
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'ImgBB image upload failed. Please try again or paste an image URL.';
+      setFeedback({ type: 'error', text: msg });
+      showToast('Upload failed. Please try again.', 'error');
+    } finally {
+      setUploadingEditCatImage(false);
     }
   };
 
@@ -1746,8 +1798,15 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                 onSubmit={async (e) => {
                   e.preventDefault();
                   const trimmedName = newCatName.trim();
+                  const trimmedImage = newCatImageUrl.trim();
                   if (trimmedName.length < 2) {
                     const msg = 'Category name must be at least 2 characters.';
+                    setFeedback({ type: 'error', text: msg });
+                    showToast(msg, 'error');
+                    return;
+                  }
+                  if (trimmedImage && !isValidSafeMediaUrl(trimmedImage)) {
+                    const msg = 'Enter a valid Category Image URL (https://...) or upload an image.';
                     setFeedback({ type: 'error', text: msg });
                     showToast(msg, 'error');
                     return;
@@ -1757,34 +1816,107 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       {
                         name: trimmedName,
                         iconName: 'Package',
+                        imageUrl: trimmedImage,
                         sortOrder: availableCategories.length + 1,
                         isActive: true,
                       },
                       false
                     );
                     setNewCatName('');
+                    setNewCatImageUrl('');
                   }, `Added category "${trimmedName}".`);
                 }}
-                className="flex flex-col sm:flex-row gap-2.5"
+                className="space-y-3 p-4 rounded-xl border border-slate-200 bg-[#F8FAFC]"
               >
-                <input
-                  type="text"
-                  value={newCatName}
-                  onChange={(e) => setNewCatName(e.target.value)}
-                  placeholder="Enter new category name..."
-                  maxLength={80}
-                  minLength={2}
-                  required
-                  className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm text-[#0F172A] focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE]"
-                />
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] disabled:opacity-60 text-white text-sm font-semibold cursor-pointer shrink-0"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Add Category</span>
-                </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="admin-new-cat-name"
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                    >
+                      Category Name
+                    </label>
+                    <input
+                      id="admin-new-cat-name"
+                      type="text"
+                      value={newCatName}
+                      onChange={(e) => setNewCatName(e.target.value)}
+                      placeholder="e.g., Perfumes"
+                      maxLength={80}
+                      minLength={2}
+                      required
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-[#0F172A] focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE]"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="admin-new-cat-image"
+                      className="block text-xs font-semibold text-slate-700 mb-1"
+                    >
+                      Category Image URL (Optional)
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="admin-new-cat-image"
+                        type="text"
+                        value={newCatImageUrl}
+                        onChange={(e) => setNewCatImageUrl(e.target.value)}
+                        placeholder="https://... or upload image"
+                        maxLength={1000}
+                        className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-[#0F172A] focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE]"
+                      />
+                      <input
+                        ref={catImageFileInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={handleCatImageUpload}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        disabled={busy || uploadingCatImage}
+                        onClick={() => catImageFileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#BFDBFE] bg-white hover:bg-[#EFF6FF] text-[#1E3A8A] text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-60"
+                      >
+                        {uploadingCatImage ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="w-3.5 h-3.5" />
+                        )}
+                        <span>{uploadingCatImage ? 'Uploading...' : 'Upload'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  {newCatImageUrl.trim() && isValidSafeMediaUrl(newCatImageUrl.trim()) ? (
+                    <div className="inline-flex items-center gap-2.5 text-xs text-slate-600">
+                      <div className="w-9 h-9 rounded-full overflow-hidden border border-slate-200 bg-white shrink-0">
+                        <ProductImage
+                          src={newCatImageUrl.trim()}
+                          alt="New category preview"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <span>Image preview ready</span>
+                    </div>
+                  ) : (
+                    <span className="text-[11px] text-slate-500">
+                      Optional: upload or paste an image URL to show a thumbnail next to this category.
+                    </span>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={busy || uploadingCatImage}
+                    className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] disabled:opacity-60 text-white text-sm font-semibold cursor-pointer shrink-0"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Add Category</span>
+                  </button>
+                </div>
               </form>
 
               {uncategorizedProductCount > 0 && (
@@ -1819,59 +1951,100 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                         className="px-4 py-3.5 flex items-center justify-between gap-3 text-sm bg-white"
                       >
                         {isEditing ? (
-                          <div className="flex items-center gap-2 flex-1">
+                          <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1">
                             <input
                               type="text"
                               value={editingCategoryName}
                               onChange={(e) => setEditingCategoryName(e.target.value)}
+                              placeholder="Category name"
                               maxLength={80}
-                              className="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-[#2563EB]"
+                              className="sm:w-44 px-3 py-1.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-[#2563EB]"
                             />
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={async () => {
-                                const trimmed = editingCategoryName.trim();
-                                if (trimmed.length < 2) {
-                                  showToast(
-                                    'Category name must be at least 2 characters.',
-                                    'error'
-                                  );
-                                  return;
-                                }
-                                await runAction(async () => {
-                                  await adminUpsertCategory(
-                                    {
-                                      id: cat.id,
-                                      name: trimmed,
-                                      iconName: cat.iconName,
-                                      imageUrl: cat.imageUrl || '',
-                                      description: cat.description,
-                                      sortOrder: cat.sortOrder,
-                                      isActive: cat.isActive,
-                                    },
-                                    true
-                                  );
-                                  setEditingCategoryId(null);
-                                }, `Updated category "${trimmed}".`);
-                              }}
-                              className="px-3.5 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1E3A8A] text-white text-xs font-semibold cursor-pointer"
-                            >
-                              Save
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditingCategoryId(null)}
-                              className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-xs font-semibold cursor-pointer"
-                            >
-                              Cancel
-                            </button>
+                            <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                              <input
+                                type="text"
+                                value={editingCategoryImageUrl}
+                                onChange={(e) => setEditingCategoryImageUrl(e.target.value)}
+                                placeholder="Category Image URL (optional)"
+                                maxLength={1000}
+                                className="flex-1 min-w-0 px-3 py-1.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-[#2563EB]"
+                              />
+                              <input
+                                ref={editCatImageFileInputRef}
+                                type="file"
+                                accept="image/*"
+                                onChange={handleEditCatImageUpload}
+                                className="hidden"
+                              />
+                              <button
+                                type="button"
+                                disabled={busy || uploadingEditCatImage}
+                                onClick={() => editCatImageFileInputRef.current?.click()}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] hover:bg-[#DBEAFE] text-[#1E3A8A] text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-60"
+                              >
+                                {uploadingEditCatImage ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Upload className="w-3.5 h-3.5" />
+                                )}
+                                <span>{uploadingEditCatImage ? '...' : 'Upload'}</span>
+                              </button>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={busy || uploadingEditCatImage}
+                                onClick={async () => {
+                                  const trimmed = editingCategoryName.trim();
+                                  const trimmedImg = editingCategoryImageUrl.trim();
+                                  if (trimmed.length < 2) {
+                                    showToast(
+                                      'Category name must be at least 2 characters.',
+                                      'error'
+                                    );
+                                    return;
+                                  }
+                                  if (trimmedImg && !isValidSafeMediaUrl(trimmedImg)) {
+                                    showToast(
+                                      'Enter a valid Category Image URL (https://...) or leave blank.',
+                                      'error'
+                                    );
+                                    return;
+                                  }
+                                  await runAction(async () => {
+                                    await adminUpsertCategory(
+                                      {
+                                        id: cat.id,
+                                        name: trimmed,
+                                        iconName: cat.iconName,
+                                        imageUrl: trimmedImg,
+                                        description: cat.description,
+                                        sortOrder: cat.sortOrder,
+                                        isActive: cat.isActive,
+                                      },
+                                      true
+                                    );
+                                    setEditingCategoryId(null);
+                                  }, `Updated category "${trimmed}".`);
+                                }}
+                                className="px-3.5 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1E3A8A] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingCategoryId(null)}
+                                className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-xs font-semibold cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
                           </div>
                         ) : (
                           <>
                             <div className="flex items-center gap-3 min-w-0">
                               {cat.imageUrl ? (
-                                <div className="w-9 h-9 rounded-lg overflow-hidden border border-slate-200 shrink-0">
+                                <div className="w-9 h-9 rounded-full overflow-hidden border border-slate-200 shrink-0">
                                   <ProductImage
                                     src={cat.imageUrl}
                                     alt={cat.name}
@@ -1879,7 +2052,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                   />
                                 </div>
                               ) : (
-                                <div className="w-9 h-9 rounded-lg bg-[#EFF6FF] border border-[#DBEAFE] text-[#2563EB] flex items-center justify-center shrink-0">
+                                <div className="w-9 h-9 rounded-full bg-[#EFF6FF] border border-[#DBEAFE] text-[#2563EB] flex items-center justify-center shrink-0">
                                   <Tag className="w-4 h-4" />
                                 </div>
                               )}
@@ -1899,6 +2072,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                 onClick={() => {
                                   setEditingCategoryId(cat.id);
                                   setEditingCategoryName(cat.name);
+                                  setEditingCategoryImageUrl(cat.imageUrl || '');
                                 }}
                                 aria-label={`Edit ${cat.name}`}
                                 className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-[#2563EB] cursor-pointer"

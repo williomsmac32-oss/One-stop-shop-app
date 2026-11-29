@@ -129,6 +129,7 @@ export const FloatingAiChat: React.FC<FloatingAiChatProps> = ({
     try {
       const apiKey = String(import.meta.env.VITE_GEMINI_API_KEY || '').trim();
       if (!apiKey) {
+        console.error('AI Error: VITE_GEMINI_API_KEY is missing.');
         setMessages((prev) => [
           ...prev,
           {
@@ -162,7 +163,8 @@ export const FloatingAiChat: React.FC<FloatingAiChatProps> = ({
           text: replyText || FALLBACK_REPLY_TEXT,
         },
       ]);
-    } catch {
+    } catch (err) {
+      console.error('AI Error:', err);
       setMessages((prev) => [
         ...prev,
         {
