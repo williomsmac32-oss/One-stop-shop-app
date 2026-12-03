@@ -1,13 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Loader2, Lock, X } from 'lucide-react';
-import {
-  DEFAULT_ADMIN_PASSWORD,
-  fetchAdminPassword,
-} from '../services/marketplaceService';
+import { ADMIN_PASSWORD } from '../config/admin';
+import { fetchAdminPassword } from '../services/marketplaceService';
 import { CampusMarketLogo } from './CampusMarketLogo';
 
-export const ADMIN_PASSWORD =
-  import.meta.env.VITE_ADMIN_PASSWORD || DEFAULT_ADMIN_PASSWORD;
+export { ADMIN_PASSWORD };
 export const ADMIN_SESSION_STORAGE_KEY = 'admin_auth';
 
 interface AdminPasswordModalProps {

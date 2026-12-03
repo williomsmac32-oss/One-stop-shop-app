@@ -572,7 +572,7 @@ function AppContent() {
     );
   }
 
-  // 1. Private Admin Console (Strictly guarded by admin_auth === 'true' + 'admin120' trigger)
+  // 1. Private Admin Console (Strictly guarded by admin_auth === 'true' + admin search trigger)
   if (screen === 'admin-console' && isAdminUnlocked) {
     return (
       <AdminConsole

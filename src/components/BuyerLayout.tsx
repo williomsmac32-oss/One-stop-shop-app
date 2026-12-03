@@ -14,8 +14,8 @@ import type {
 } from '../types/marketplace';
 import { CampusMarketLogo } from './CampusMarketLogo';
 import { NotificationsBottomSheet } from './NotificationsBottomSheet';
+import { ADMIN_PASSWORD } from '../config/admin';
 
-const ADMIN_SEARCH_TRIGGER = 'admin120';
 
 type AdminSearchTriggerFn = (rawValue: string) => boolean;
 
@@ -55,7 +55,7 @@ export const BuyerLayout: React.FC<BuyerLayoutProps> = ({
 
   const checkAndTriggerAdmin = useCallback(
     (rawValue: string): boolean => {
-      if (String(rawValue ?? '').trim() === ADMIN_SEARCH_TRIGGER) {
+      if (String(rawValue ?? '').trim() === ADMIN_PASSWORD) {
         onAdminTrigger?.();
         return true;
       }

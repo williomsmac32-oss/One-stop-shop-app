@@ -25,6 +25,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { MARKETPLACE_ASSETS } from '../assets/marketplaceAssets';
+import { ADMIN_PASSWORD } from '../config/admin';
 import {
   auth,
   db,
@@ -3736,7 +3737,7 @@ export async function adminDeleteCustomBanner(
   });
 }
 
-export const DEFAULT_ADMIN_PASSWORD = 'admin120';
+export const DEFAULT_ADMIN_PASSWORD = ADMIN_PASSWORD;
 
 export async function fetchAdminPassword(): Promise<string> {
   const overlay = readAdminOverlay();
