@@ -14,7 +14,15 @@ const MAX_BODY_BYTES = 8 * 1024 * 1024;
 export async function readJsonBody(
   req: VercelLikeRequest
 ): Promise<Record<string, unknown>> {
-  if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
+  if (Buffer.isBuffer(req.body)) {
+    try {
+      const parsed = JSON.parse(req.body.toString('utf8'));
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  }
+  if (req.body && typeof req.body === 'object') {
     return req.body as Record<string, unknown>;
   }
   if (typeof req.body === 'string') {

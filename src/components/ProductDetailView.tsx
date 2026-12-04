@@ -21,7 +21,10 @@ import {
   subscribeStoreWhatsAppNumber,
 } from '../services/marketplaceService';
 import {
+  ensurePaystackInlineScript,
   initializePaystackPayment,
+  openPaystackInlineModal,
+  verifyPaystackPayment,
   type PaystackInitializeResponse,
 } from '../services/paystackService';
 import { auth } from '../lib/firebase';
@@ -234,47 +237,142 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     }
 
     setPayingWithPaystack(true);
+    const envPublicKey = String(
+      import.meta.env.VITE_PAYSTACK_PUBLIC_KEY || ''
+    ).trim();
+
     try {
       const callbackUrl =
         typeof window !== 'undefined'
           ? `${window.location.origin}/?product=${encodeURIComponent(safeProductId)}`
           : undefined;
 
-      // Always send the NGN base amount to Paystack (converted to kobo on server, currency: 'NGN')
-      const session = await initializePaystackPayment({
-        email: customerEmail,
-        amountNgn: baseAmountNgn,
-        productId: safeProductId,
-        productName: safeProductName,
-        displayCurrency,
-        displayFormattedPrice: formattedDisplayPrice,
-        country: buyerProfile?.country,
-        callbackUrl,
-      });
+      // Start loading https://js.paystack.co/v1/inline.js in parallel
+      const inlineReadyPromise = ensurePaystackInlineScript().catch(() => null);
 
-      void recordUserWhatsAppOrder({
-        uid: activeUid,
-        productId: safeProductId,
-        productName: safeProductName,
-        price: formattedNgnCharge,
-        numericPrice: Math.round(baseAmountNgn),
-        currency: 'NGN',
-        imageUrl,
-      });
+      let session: PaystackInitializeResponse | null = null;
+      let initError: unknown = null;
 
-      let isFramed = false;
       try {
-        isFramed = window.top !== window.self;
-      } catch {
-        isFramed = true;
+        // Always send the NGN base amount to Paystack (converted to kobo on server, currency: 'NGN')
+        session = await initializePaystackPayment({
+          email: customerEmail,
+          amountNgn: baseAmountNgn,
+          productId: safeProductId,
+          productName: safeProductName,
+          displayCurrency,
+          displayFormattedPrice: formattedDisplayPrice,
+          country: buyerProfile?.country,
+          callbackUrl,
+        });
+      } catch (err) {
+        initError = err;
       }
 
-      if (!isFramed) {
-        window.location.assign(session.authorizationUrl);
+      const activePublicKey = String(
+        session?.publicKey || envPublicKey || ''
+      ).trim();
+
+      if (session) {
+        void recordUserWhatsAppOrder({
+          uid: activeUid,
+          productId: safeProductId,
+          productName: safeProductName,
+          price: formattedNgnCharge,
+          numericPrice: Math.round(baseAmountNgn),
+          currency: 'NGN',
+          imageUrl,
+        });
+
+        const paystackPop = await inlineReadyPromise;
+        if (activePublicKey && paystackPop) {
+          await openPaystackInlineModal({
+            publicKey: activePublicKey,
+            email: customerEmail,
+            amountNgn: session.amountNgn,
+            reference: session.reference,
+            productId: safeProductId,
+            productName: safeProductName,
+            displayCurrency,
+            displayFormattedPrice: formattedDisplayPrice,
+            country: buyerProfile?.country,
+            onSuccess: (confirmedRef) => {
+              void verifyPaystackPayment(confirmedRef)
+                .then((res) => {
+                  if (res.verified) {
+                    showToast(`Payment confirmed! Ref: ${res.reference}`, 'success');
+                  } else {
+                    showToast(`Paystack payment status: ${res.status}`, 'info');
+                  }
+                })
+                .catch(() => {
+                  showToast(`Payment submitted! Ref: ${confirmedRef}`, 'success');
+                });
+            },
+            onCancel: () => {
+              showToast('Paystack checkout was closed.', 'info');
+            },
+          });
+          return;
+        }
+
+        let isFramed = false;
+        try {
+          isFramed = window.top !== window.self;
+        } catch {
+          isFramed = true;
+        }
+
+        if (!isFramed) {
+          window.location.assign(session.authorizationUrl);
+          return;
+        }
+
+        setPaystackSession(session);
         return;
       }
 
-      setPaystackSession(session);
+      // Fallback: if /api/paystack/initialize failed but a client public key is set, launch Paystack Inline directly
+      if (envPublicKey) {
+        await ensurePaystackInlineScript();
+        const fallbackRef = `OSS_${Date.now()}_${Math.random()
+          .toString(36)
+          .slice(2, 8)
+          .toUpperCase()}`;
+
+        void recordUserWhatsAppOrder({
+          uid: activeUid,
+          productId: safeProductId,
+          productName: safeProductName,
+          price: formattedNgnCharge,
+          numericPrice: Math.round(baseAmountNgn),
+          currency: 'NGN',
+          imageUrl,
+        });
+
+        await openPaystackInlineModal({
+          publicKey: envPublicKey,
+          email: customerEmail,
+          amountNgn: baseAmountNgn,
+          reference: fallbackRef,
+          productId: safeProductId,
+          productName: safeProductName,
+          displayCurrency,
+          displayFormattedPrice: formattedDisplayPrice,
+          country: buyerProfile?.country,
+          onSuccess: (confirmedRef) => {
+            showToast(`Payment successful! Ref: ${confirmedRef}`, 'success');
+          },
+          onCancel: () => {
+            showToast('Paystack checkout was closed.', 'info');
+          },
+        });
+        return;
+      }
+
+      throw initError instanceof Error
+        ? initError
+        : new Error('Unable to start Paystack payment right now.');
     } catch (err) {
       showToast(
         err instanceof Error
@@ -337,10 +435,10 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   };
 
   return (
-    <div className="h-[100dvh] w-full overflow-hidden flex flex-col bg-[#F8FAFC] text-[#0F172A]">
+    <div className="h-[100dvh] w-full max-w-md mx-auto overflow-hidden flex flex-col bg-[#F8FAFC] text-[#0F172A]">
       {/* Compact Top Bar */}
       <header className="shrink-0 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4">
-        <div className="max-w-2xl mx-auto h-12 flex items-center justify-between gap-3">
+        <div className="max-w-md mx-auto h-12 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={onBack}
@@ -411,7 +509,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       </div>
 
       {/* Middle (45-55% of screen height): Product Name, Price, Details & Description */}
-      <div className="flex-1 min-h-0 w-full max-w-2xl mx-auto px-4 py-1.5 flex flex-col">
+      <div className="flex-1 min-h-0 w-full max-w-md mx-auto px-4 py-1.5 flex flex-col">
         <div className="flex-1 min-h-0 rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 flex flex-col gap-2.5 shadow-[0_4px_20px_rgba(15,23,42,0.04)] overflow-hidden">
           {/* Category & Availability Strip */}
           <div className="shrink-0 flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider">
@@ -506,7 +604,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
       {/* Bottom (Fixed at bottom): Pay with Paystack + WhatsApp Actions */}
       <div className="shrink-0 bg-white/95 backdrop-blur-md border-t border-slate-200 px-4 py-2.5 sm:py-3 shadow-[0_-6px_24px_rgba(15,23,42,0.06)]">
-        <div className="max-w-2xl mx-auto grid grid-cols-3 gap-2 sm:gap-3">
+        <div className="max-w-md mx-auto grid grid-cols-3 gap-2 sm:gap-3">
           <button
             type="button"
             onClick={handlePayWithPaystack}

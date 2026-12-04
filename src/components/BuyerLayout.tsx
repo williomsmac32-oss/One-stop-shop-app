@@ -85,7 +85,7 @@ export const BuyerLayout: React.FC<BuyerLayoutProps> = ({
 
   if (activeScreen === 'product-detail') {
     return (
-      <div className="h-[100dvh] w-full overflow-hidden flex flex-col bg-[#F8FAFC] text-[#0F172A]">
+      <div className="h-[100dvh] w-full max-w-md mx-auto overflow-hidden flex flex-col bg-[#F8FAFC] text-[#0F172A]">
         <BuyerAdminSearchContext.Provider value={checkAndTriggerAdmin}>
           {children}
         </BuyerAdminSearchContext.Provider>
@@ -94,39 +94,18 @@ export const BuyerLayout: React.FC<BuyerLayoutProps> = ({
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex flex-col pb-20 md:pb-0 text-[#0F172A]">
-      {/* Top 3-Zone Navigation Header */}
+    <div className="min-h-screen max-w-md mx-auto bg-[#F8FAFC] flex flex-col pb-20 text-[#0F172A] shadow-sm relative">
+      {/* Top Compact Header */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 md:gap-8">
+        <div className="max-w-md mx-auto px-4 h-16 flex items-center justify-between gap-2">
           {/* Zone 1: Brand Wordmark */}
           <button
             type="button"
             onClick={() => onNavigate('buyer-home')}
-            className="text-left cursor-pointer focus-visible:outline-none"
+            className="text-left cursor-pointer focus-visible:outline-none shrink-0"
           >
             <CampusMarketLogo size="sm" />
           </button>
-
-          {/* Zone 2: Desktop Single-Line Navigation */}
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600">
-            {navItems.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onNavigate(item.id)}
-                className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  isNavActive(item.id)
-                    ? 'text-[#1E3A8A] font-semibold border-b-2 border-[#2563EB]'
-                    : 'hover:text-[#2563EB]'
-                }`}
-              >
-                {item.label}
-                {item.id === 'buyer-favorites' && safeFavoritesCount > 0
-                  ? ` (${safeFavoritesCount})`
-                  : ''}
-              </button>
-            ))}
-          </nav>
 
           {/* Zone 3: Currency Switcher, Notification Control & Account */}
           <div className="flex items-center gap-2 shrink-0 relative">
@@ -166,10 +145,11 @@ export const BuyerLayout: React.FC<BuyerLayoutProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('buyer-account')}
-                className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-semibold text-[#1E3A8A] bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#DBEAFE] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                aria-label="My Account"
+                className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-[#1E3A8A] bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#DBEAFE] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <User className="w-4 h-4" />
-                <span className="max-w-[110px] truncate">
+                <User className="w-4 h-4 shrink-0" />
+                <span className="max-w-[64px] truncate hidden sm:inline">
                   {userProfile.displayName || 'Account'}
                 </span>
               </button>
@@ -196,29 +176,10 @@ export const BuyerLayout: React.FC<BuyerLayoutProps> = ({
         </BuyerAdminSearchContext.Provider>
       </main>
 
-      {/* Footer */}
-      <footer className="hidden md:block border-t border-slate-200 bg-white mt-16">
-        <div className="max-w-7xl mx-auto px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-600">
-          <CampusMarketLogo size="sm" showPoweredBy />
-          <div className="flex items-center gap-5">
-            <p>
-              ONE STOP SHOP &middot; Quality electronics, fashion, accessories &amp; everyday essentials.
-            </p>
-            <button
-              type="button"
-              onClick={() => onNavigate('buyer-account')}
-              className="font-semibold text-[#1E3A8A] hover:text-[#2563EB] whitespace-nowrap cursor-pointer"
-            >
-              My Account
-            </button>
-          </div>
-        </div>
-      </footer>
-
-      {/* Mobile Bottom Navigation (<= 15% viewport height) */}
+      {/* Centered Bottom Navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 py-1.5 grid grid-cols-4 gap-1"
+        className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 py-1.5 grid grid-cols-4 gap-1"
       >
         {navItems.map((item) => {
           const active = isNavActive(item.id);

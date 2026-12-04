@@ -322,8 +322,8 @@ export const FloatingAiChat: React.FC<FloatingAiChatProps> = ({
   };
 
   const fabPositionClass = elevatedBottom
-    ? 'bottom-20 right-4 sm:bottom-20 sm:right-6'
-    : 'bottom-20 right-4 md:bottom-6 md:right-6';
+    ? 'bottom-20 right-4'
+    : 'bottom-20 right-4';
 
   return (
     <>

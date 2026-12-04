@@ -31,6 +31,7 @@ export interface InitializePaystackResult {
   amountKobo: number;
   amountNgn: number;
   currency: 'NGN';
+  publicKey?: string;
 }
 
 export interface VerifyPaystackResult {
@@ -164,6 +165,10 @@ export async function initializePaystackTransaction(
     );
   }
 
+  const publicKey = String(
+    process.env.PAYSTACK_PUBLIC_KEY || process.env.VITE_PAYSTACK_PUBLIC_KEY || ''
+  ).trim();
+
   return {
     authorizationUrl: body.data.authorization_url,
     accessCode: String(body.data.access_code || ''),
@@ -171,6 +176,7 @@ export async function initializePaystackTransaction(
     amountKobo,
     amountNgn: amountKobo / 100,
     currency: 'NGN',
+    ...(publicKey ? { publicKey } : {}),
   };
 }
 

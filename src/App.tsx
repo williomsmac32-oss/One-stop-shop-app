@@ -843,7 +843,11 @@ function AppContent() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <AppContent />
+      <div className="min-h-screen w-full bg-[#F1F5F9]">
+        <div className="min-h-screen max-w-md mx-auto bg-[#F8FAFC] shadow-sm relative overflow-x-hidden">
+          <AppContent />
+        </div>
+      </div>
     </ErrorBoundary>
   );
 }
