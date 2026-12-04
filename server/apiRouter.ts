@@ -33,6 +33,11 @@ import {
   generateProductDescriptionWithGemini,
   streamHelpChatReplyWithGemini,
 } from './geminiService.ts';
+import {
+  initializePaystackTransaction,
+  PaystackServiceError,
+  verifyPaystackTransaction,
+} from './paystackService.ts';
 
 export interface ApiRouterDeps {
   otpService?: ReturnType<typeof createOtpService>;
@@ -683,6 +688,86 @@ export function createMarketplaceApiApp(deps: ApiRouterDeps = {}) {
       }
       res.write(`data: ${JSON.stringify({ error: message, code })}\n\n`);
       res.end();
+    }
+  });
+
+  // Paystack transaction initialization (always forces NGN kobo charge on Paystack)
+  app.post('/api/paystack/initialize', async (req, res) => {
+    let buyerUid = '';
+    let verifiedEmail = '';
+    if (req.headers.authorization) {
+      try {
+        const verifiedUser = await verifyToken(req.headers.authorization);
+        buyerUid = verifiedUser.uid;
+        verifiedEmail = verifiedUser.email || '';
+      } catch {
+        // Optional auth enrichment; Paystack email is still validated below
+      }
+    }
+
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const email = String(body.email || verifiedEmail || '').trim();
+    const rawAmountNgn = Number(body.amountNgn);
+    const rawAmountKobo = Number(body.amount);
+    const amountNgn =
+      Number.isFinite(rawAmountNgn) && rawAmountNgn > 0
+        ? rawAmountNgn
+        : Number.isFinite(rawAmountKobo) && rawAmountKobo > 0
+        ? rawAmountKobo / 100
+        : 0;
+
+    try {
+      const result = await initializePaystackTransaction({
+        email,
+        amountNgn,
+        productId: typeof body.productId === 'string' ? body.productId : '',
+        productName: typeof body.productName === 'string' ? body.productName : '',
+        displayCurrency:
+          typeof body.displayCurrency === 'string' ? body.displayCurrency : 'NGN',
+        displayFormattedPrice:
+          typeof body.displayFormattedPrice === 'string'
+            ? body.displayFormattedPrice
+            : '',
+        country: typeof body.country === 'string' ? body.country : '',
+        callbackUrl: typeof body.callbackUrl === 'string' ? body.callbackUrl : '',
+        buyerUid,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(result);
+    } catch (err) {
+      if (err instanceof PaystackServiceError) {
+        res.status(err.statusCode).json({
+          error: err.message,
+          code: err.code,
+        });
+        return;
+      }
+      res.status(500).json({
+        error: 'Unable to initialize Paystack checkout.',
+        code: 'PAYSTACK_ERROR',
+      });
+    }
+  });
+
+  // Paystack transaction verification
+  app.get('/api/paystack/verify/:reference', async (req, res) => {
+    try {
+      const reference = String(req.params.reference || '').trim();
+      const result = await verifyPaystackTransaction(reference);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(result);
+    } catch (err) {
+      if (err instanceof PaystackServiceError) {
+        res.status(err.statusCode).json({
+          error: err.message,
+          code: err.code,
+        });
+        return;
+      }
+      res.status(500).json({
+        error: 'Unable to verify Paystack transaction.',
+        code: 'PAYSTACK_VERIFY_FAILED',
+      });
     }
   });
 

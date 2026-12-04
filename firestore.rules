@@ -35,12 +35,12 @@ service cloud.firestore {
     }
 
     function isPrimaryAdmin() {
-      return isVerified() && request.auth.token.email == 'williomsmac17@gmail.com';
+      return isVerified() && request.auth.token.email == 'maclaurinandrew@gmail.com';
     }
 
     function isAdmin() {
       return isVerified() && (
-        request.auth.token.email == 'williomsmac17@gmail.com' ||
+        request.auth.token.email == 'maclaurinandrew@gmail.com' ||
         request.auth.token.admin == true ||
         request.auth.token.role == 'admin' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
@@ -87,11 +87,13 @@ service cloud.firestore {
     // =========================================================
     function isValidUser(data) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'country', 'currency', 'role', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000))
+        && (!('country' in data) || (data.country is string && data.country.size() <= 100))
+        && (!('currency' in data) || data.currency in ['NGN', 'USD', 'GBP', 'EUR', 'CAD', 'GHS'])
         && data.role in ['buyer', 'seller', 'admin']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -107,12 +109,14 @@ service cloud.firestore {
 
     function isValidUserSubProfile(data, userId) {
       return data.keys().hasAll(['uid', 'username', 'email', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'username', 'email', 'photoURL', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'email', 'photoURL', 'country', 'currency', 'status', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.uid == userId
         && data.username is string && data.username.size() >= 2 && data.username.size() <= 80
         && data.email is string && data.email.size() <= 254
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 300000))
+        && (!('country' in data) || (data.country is string && data.country.size() <= 100))
+        && (!('currency' in data) || data.currency in ['NGN', 'USD', 'GBP', 'EUR', 'CAD', 'GHS'])
         && data.status in ['Active Buyer', 'Verified']
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -130,7 +134,7 @@ service cloud.firestore {
         && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 180
         && data.price is string && data.price.size() >= 1 && data.price.size() <= 60
         && (!('numericPrice' in data) || data.numericPrice is int || data.numericPrice is float)
-        && (!('currency' in data) || data.currency in ['NGN', 'USD', 'GBP', 'EUR'])
+        && (!('currency' in data) || data.currency in ['NGN', 'USD', 'GBP', 'EUR', 'CAD', 'GHS'])
         && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 300000))
         && (!('whatsappNumber' in data) || (data.whatsappNumber is string && data.whatsappNumber.size() <= 24))
         && data.createdAt is timestamp
@@ -300,7 +304,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'sellerId', 'sellerName', 'storeName', 'sellerWhatsapp', 'name', 'description',
-          'price', 'originalPrice', 'currency', 'categoryId', 'categoryName', 'condition', 'imageUrl',
+          'price', 'originalPrice', 'currency', 'categoryId', 'categoryName', 'condition',
+          'specifications', 'universityId', 'universityCode', 'universityName', 'imageUrl',
           'stock', 'availability', 'status', 'rejectionReason', 'featured',
           'popularityScore', 'isSample', 'createdAt', 'updatedAt'
         ])
@@ -314,10 +319,14 @@ service cloud.firestore {
         && data.description is string && data.description.size() >= 10 && data.description.size() <= 4000
         && (data.price is int || data.price is float) && data.price > 0 && data.price <= 1000000000
         && (!('originalPrice' in data) || ((data.originalPrice is int || data.originalPrice is float) && data.originalPrice >= 0 && data.originalPrice <= 1000000000))
-        && data.currency in ['NGN', 'USD', 'GBP', 'EUR']
+        && data.currency in ['NGN', 'USD', 'GBP', 'EUR', 'CAD', 'GHS']
         && isValidId(data.categoryId)
         && data.categoryName is string && data.categoryName.size() >= 2 && data.categoryName.size() <= 80
         && (!('condition' in data) || data.condition in ['Brand New', 'Fairly Used', 'Used', 'Refurbished'])
+        && (!('specifications' in data) || data.specifications is map)
+        && (!('universityId' in data) || (data.universityId is string && data.universityId.size() <= 64))
+        && (!('universityCode' in data) || (data.universityCode is string && data.universityCode.size() <= 20))
+        && (!('universityName' in data) || (data.universityName is string && data.universityName.size() <= 140))
         && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 500000
         && (data.stock is int || data.stock is float) && data.stock >= 0 && data.stock <= 1000000
         && data.availability in ['in_stock', 'limited', 'out_of_stock']
@@ -354,7 +363,7 @@ service cloud.firestore {
           'id', 'heroTitle', 'heroSubtitle', 'heroCtaLabel', 'heroImageUrl',
           'promoBannerText', 'promoBannerActive', 'banners', 'sellerRegistrationFee',
           'bankName', 'accountName', 'accountNumber', 'paymentInstructions',
-          'companyWhatsappNumber', 'updatedAt'
+          'companyWhatsappNumber', 'showcaseSeeded', 'showcaseWhatsappSynced', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.heroTitle is string && data.heroTitle.size() >= 3 && data.heroTitle.size() <= 120
@@ -363,13 +372,15 @@ service cloud.firestore {
         && (!('heroImageUrl' in data) || (data.heroImageUrl is string && data.heroImageUrl.size() <= 500000))
         && (!('promoBannerText' in data) || (data.promoBannerText is string && data.promoBannerText.size() <= 180))
         && data.promoBannerActive is bool
-        && (!('banners' in data) || data.banners is list)
+        && (!('banners' in data) || (data.banners is list && data.banners.size() <= 30 && (data.banners.size() == 0 || data.banners[0] is map)))
         && (!('sellerRegistrationFee' in data) || ((data.sellerRegistrationFee is int || data.sellerRegistrationFee is float) && data.sellerRegistrationFee >= 0))
         && (!('bankName' in data) || (data.bankName is string && data.bankName.size() <= 120))
         && (!('accountName' in data) || (data.accountName is string && data.accountName.size() <= 120))
         && (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 40))
         && (!('paymentInstructions' in data) || (data.paymentInstructions is string && data.paymentInstructions.size() <= 1000))
         && (!('companyWhatsappNumber' in data) || (data.companyWhatsappNumber is string && data.companyWhatsappNumber.size() <= 20 && (data.companyWhatsappNumber == '' || data.companyWhatsappNumber.matches('^[0-9]{7,15}$'))))
+        && (!('showcaseSeeded' in data) || data.showcaseSeeded is bool)
+        && (!('showcaseWhatsappSynced' in data) || (data.showcaseWhatsappSynced is string && data.showcaseWhatsappSynced.size() <= 40))
         && data.updatedAt is timestamp;
     }
 
@@ -470,11 +481,11 @@ service cloud.firestore {
         && (
           (
             isAdmin() &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'role', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'country', 'currency', 'role', 'updatedAt'])
           ) || (
             isOwner(userId)
             && incoming().role == existing().role
-            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'country', 'currency', 'updatedAt'])
           )
         );
 
@@ -513,7 +524,7 @@ service cloud.firestore {
           && incoming().uid == existing().uid
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'photoURL', 'status', 'updatedAt']);
+          && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'photoURL', 'country', 'currency', 'status', 'updatedAt']);
         allow delete: if isAdmin() && isValidId(userId) && isValidId(profileId);
       }
 
@@ -803,19 +814,115 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Products (Public read/write for single-admin storefront)
+    // Products (Public read; Admin-only create, update, and delete)
     match /products/{productId} {
-      allow read, write: if true;
+      allow get: if isValidId(productId);
+      allow list: if true;
+
+      allow create: if isAdmin()
+        && isValidId(productId)
+        && isValidProduct(incoming())
+        && incoming().id == productId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(productId)
+        && isValidProduct(incoming())
+        && incoming().id == existing().id
+        && incoming().sellerId == existing().sellerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'sellerName', 'storeName', 'sellerWhatsapp', 'name', 'description',
+          'price', 'originalPrice', 'currency', 'categoryId', 'categoryName',
+          'condition', 'specifications', 'universityId', 'universityCode',
+          'universityName', 'imageUrl', 'stock', 'availability', 'status',
+          'rejectionReason', 'featured', 'popularityScore', 'isSample', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(productId);
     }
 
-    // Categories (Public read/write for single-admin storefront)
+    // Categories (Public read; Admin-only create, update, and delete)
     match /categories/{categoryId} {
-      allow read, write: if true;
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+
+      allow create: if isAdmin()
+        && isValidId(categoryId)
+        && isValidCategory(incoming())
+        && incoming().id == categoryId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(categoryId)
+        && isValidCategory(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'slug', 'iconName', 'imageUrl', 'description',
+          'sortOrder', 'isActive', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(categoryId);
     }
 
-    // Platform Settings / Banners / Store Config / Admin Config / Splash Screens / Legal Policies
+    // Platform Settings / Banners / Store Config / Splash Screens / Legal Policies (Public read; Admin-only write)
     match /platformSettings/{settingId} {
-      allow read, write: if true;
+      allow get: if isValidId(settingId) && (settingId != 'adminConfig' || isAdmin());
+      allow list: if resource.data.id != 'adminConfig' || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(settingId)
+        && (
+          (settingId == 'homepage' && isValidPlatformSettings(incoming())) ||
+          (settingId == 'storeConfig' && isValidStoreConfig(incoming())) ||
+          (settingId == 'splashScreens' && isValidSplashScreensConfig(incoming())) ||
+          (settingId == 'legalPolicies' && isValidLegalPolicies(incoming())) ||
+          (settingId == 'adminConfig' && isValidAdminConfig(incoming()))
+        )
+        && incoming().id == settingId
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(settingId)
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && (
+          (
+            settingId == 'homepage'
+            && isValidPlatformSettings(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'heroTitle', 'heroSubtitle', 'heroCtaLabel', 'heroImageUrl',
+              'promoBannerText', 'promoBannerActive', 'banners', 'sellerRegistrationFee',
+              'bankName', 'accountName', 'accountNumber', 'paymentInstructions',
+              'companyWhatsappNumber', 'showcaseSeeded', 'showcaseWhatsappSynced', 'updatedAt'
+            ])
+          ) || (
+            settingId == 'storeConfig'
+            && isValidStoreConfig(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['whatsappNumber', 'updatedAt'])
+          ) || (
+            settingId == 'splashScreens'
+            && isValidSplashScreensConfig(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['screens', 'updatedAt'])
+          ) || (
+            settingId == 'legalPolicies'
+            && isValidLegalPolicies(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'privacyPolicy', 'termsOfService', 'registrationFeeOverride', 'updatedAt'
+            ])
+          ) || (
+            settingId == 'adminConfig'
+            && isValidAdminConfig(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['password', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(settingId);
     }
 
     // Audit Logs (Admin append-only)

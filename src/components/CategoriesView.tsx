@@ -1,7 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Heart, Package, Tag } from 'lucide-react';
+import { useExchangeRates } from '../services/currencyService';
 import type { Category, CurrencyCode, Product } from '../types/marketplace';
-import { formatPrice, sanitizeSafeImageUrl } from '../utils/formatters';
+import {
+  formatPrice,
+  formatStorefrontPrice,
+  sanitizeSafeImageUrl,
+} from '../utils/formatters';
 import { CategoryIcon } from './CategoryIcon';
 import { ProductImage } from './CampusMarketLogo';
 
@@ -63,6 +68,7 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({
   onToggleFavorite,
   onViewProduct,
 }) => {
+  const exchangeRates = useExchangeRates();
   const activeCategories = useMemo(
     () =>
       (Array.isArray(categories) ? categories : []).filter((c) =>
@@ -357,11 +363,21 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({
 
                       <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 pt-0.5">
                         <p className="font-mono font-bold text-xs sm:text-sm md:text-base text-[#1E3A8A] tabular-nums">
-                          {formatPrice(safePrice, safeCurrency, displayCurrency)}
+                          {formatStorefrontPrice(
+                            safePrice,
+                            safeCurrency,
+                            displayCurrency,
+                            exchangeRates
+                          )}
                         </p>
                         {isOnSale && safeOriginalPrice !== undefined && (
                           <span className="font-mono text-[10px] sm:text-xs text-gray-400 line-through tabular-nums">
-                            {formatPrice(safeOriginalPrice, safeCurrency, displayCurrency)}
+                            {formatPrice(
+                              safeOriginalPrice,
+                              safeCurrency,
+                              displayCurrency,
+                              exchangeRates
+                            )}
                           </span>
                         )}
                       </div>

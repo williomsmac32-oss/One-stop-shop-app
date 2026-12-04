@@ -1,7 +1,12 @@
 import React from 'react';
 import { ArrowUpRight, Heart } from 'lucide-react';
+import { useExchangeRates } from '../services/currencyService';
 import type { CurrencyCode, Product } from '../types/marketplace';
-import { formatAvailability, formatPrice } from '../utils/formatters';
+import {
+  formatAvailability,
+  formatPrice,
+  formatStorefrontPrice,
+} from '../utils/formatters';
 import { ProductImage } from './CampusMarketLogo';
 
 interface ProductCardProps {
@@ -19,6 +24,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   onToggleFavorite,
   onViewProduct,
 }) => {
+  const exchangeRates = useExchangeRates();
   if (!product) return null;
 
   const safeName = product?.name || 'Product';
@@ -99,11 +105,21 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 pt-0.5">
             <p className="font-mono font-bold text-sm sm:text-base md:text-lg text-[#1E3A8A] tabular-nums">
-              {formatPrice(safePrice, safeCurrency, displayCurrency)}
+              {formatStorefrontPrice(
+                safePrice,
+                safeCurrency,
+                displayCurrency,
+                exchangeRates
+              )}
             </p>
             {isOnSale && safeOriginalPrice !== undefined && (
               <span className="font-mono text-xs text-gray-400 line-through tabular-nums">
-                {formatPrice(safeOriginalPrice, safeCurrency, displayCurrency)}
+                {formatPrice(
+                  safeOriginalPrice,
+                  safeCurrency,
+                  displayCurrency,
+                  exchangeRates
+                )}
               </span>
             )}
           </div>

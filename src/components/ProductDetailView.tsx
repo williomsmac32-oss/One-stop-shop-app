@@ -1,22 +1,40 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  CreditCard,
+  ExternalLink,
   Heart,
+  Loader2,
   Maximize2,
   PhoneCall,
   Share2,
   X,
 } from 'lucide-react';
 import {
+  convertToNgn,
+  CURRENCY_OPTIONS,
+  useExchangeRates,
+} from '../services/currencyService';
+import {
   DEFAULT_STORE_WHATSAPP_NUMBER,
   recordUserWhatsAppOrder,
   subscribeStoreWhatsAppNumber,
 } from '../services/marketplaceService';
+import {
+  initializePaystackPayment,
+  type PaystackInitializeResponse,
+} from '../services/paystackService';
 import { auth } from '../lib/firebase';
-import type { CurrencyCode, PlatformSettings, Product } from '../types/marketplace';
+import type {
+  CurrencyCode,
+  PlatformSettings,
+  Product,
+  UserBuyerProfile,
+} from '../types/marketplace';
 import {
   formatAvailability,
-  formatPrice,
+  formatCurrencyValue,
+  formatStorefrontPrice,
   normalizeWhatsAppNumber,
 } from '../utils/formatters';
 import { ProductImage, WhatsAppIcon } from './CampusMarketLogo';
@@ -25,6 +43,8 @@ import { useToast } from './Toast';
 interface ProductDetailViewProps {
   product: Product;
   userId?: string | null;
+  userEmail?: string;
+  buyerProfile?: UserBuyerProfile | null;
   platformSettings?: PlatformSettings;
   storeWhatsappNumber?: string;
   trustedNowMs?: number;
@@ -39,6 +59,8 @@ interface ProductDetailViewProps {
 export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   product,
   userId,
+  userEmail,
+  buyerProfile,
   storeWhatsappNumber,
   displayCurrency,
   onChangeCurrency,
@@ -60,7 +82,11 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   const safeDescription =
     (product?.description || '').trim() || 'No description provided for this product.';
 
+  const exchangeRates = useExchangeRates();
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [payingWithPaystack, setPayingWithPaystack] = useState(false);
+  const [paystackSession, setPaystackSession] =
+    useState<PaystackInitializeResponse | null>(null);
   const [globalWhatsappNumber, setGlobalWhatsappNumber] = useState<string>(() => {
     const initial = normalizeWhatsAppNumber(storeWhatsappNumber || '');
     return /^[0-9]{7,15}$/.test(initial) ? initial : DEFAULT_STORE_WHATSAPP_NUMBER;
@@ -68,6 +94,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
   useEffect(() => {
     setLightboxOpen(false);
+    setPaystackSession(null);
   }, [safeProductId]);
 
   useEffect(() => {
@@ -100,7 +127,21 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
   const imageUrl = typeof product?.imageUrl === 'string' ? product.imageUrl.trim() : '';
 
-  const formattedDisplayPrice = formatPrice(safePrice, safeCurrency, displayCurrency);
+  const baseAmountNgn = useMemo(
+    () =>
+      safeCurrency === 'NGN'
+        ? safePrice
+        : convertToNgn(safePrice, safeCurrency, exchangeRates),
+    [safePrice, safeCurrency, exchangeRates]
+  );
+
+  const formattedDisplayPrice = formatStorefrontPrice(
+    safePrice,
+    safeCurrency,
+    displayCurrency,
+    exchangeRates
+  );
+  const formattedNgnCharge = formatCurrencyValue(baseAmountNgn, 'NGN');
   const availabilityText = formatAvailability(
     product?.availability || 'in_stock',
     product?.stock
@@ -169,6 +210,80 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       });
     } catch {
       // Non-blocking order log
+    }
+  };
+
+  const handlePayWithPaystack = async () => {
+    const activeUid = userId || auth.currentUser?.uid;
+    if (!activeUid) {
+      showToast('Please sign in to pay for this item', 'info');
+      onRequireAuth?.();
+      return;
+    }
+    if (isOut) {
+      showToast('This item is currently out of stock.', 'error');
+      return;
+    }
+    const customerEmail = String(
+      userEmail || buyerProfile?.email || auth.currentUser?.email || ''
+    ).trim();
+    if (!customerEmail) {
+      showToast('An email address on your account is required for Paystack checkout.', 'error');
+      onRequireAuth?.();
+      return;
+    }
+
+    setPayingWithPaystack(true);
+    try {
+      const callbackUrl =
+        typeof window !== 'undefined'
+          ? `${window.location.origin}/?product=${encodeURIComponent(safeProductId)}`
+          : undefined;
+
+      // Always send the NGN base amount to Paystack (converted to kobo on server, currency: 'NGN')
+      const session = await initializePaystackPayment({
+        email: customerEmail,
+        amountNgn: baseAmountNgn,
+        productId: safeProductId,
+        productName: safeProductName,
+        displayCurrency,
+        displayFormattedPrice: formattedDisplayPrice,
+        country: buyerProfile?.country,
+        callbackUrl,
+      });
+
+      void recordUserWhatsAppOrder({
+        uid: activeUid,
+        productId: safeProductId,
+        productName: safeProductName,
+        price: formattedNgnCharge,
+        numericPrice: Math.round(baseAmountNgn),
+        currency: 'NGN',
+        imageUrl,
+      });
+
+      let isFramed = false;
+      try {
+        isFramed = window.top !== window.self;
+      } catch {
+        isFramed = true;
+      }
+
+      if (!isFramed) {
+        window.location.assign(session.authorizationUrl);
+        return;
+      }
+
+      setPaystackSession(session);
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : 'Unable to start Paystack payment right now.',
+        'error'
+      );
+    } finally {
+      setPayingWithPaystack(false);
     }
   };
 
@@ -323,32 +438,34 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               <div className="flex flex-wrap items-baseline justify-end gap-x-2 gap-y-0.5">
                 {isOnSale && safeOriginalPrice !== undefined && (
                   <span className="font-mono text-xs sm:text-sm text-gray-400 line-through tabular-nums">
-                    {formatPrice(safeOriginalPrice, safeCurrency, displayCurrency)}
+                    {formatStorefrontPrice(
+                      safeOriginalPrice,
+                      safeCurrency,
+                      displayCurrency,
+                      exchangeRates
+                    )}
                   </span>
                 )}
-                <p className="font-mono font-bold text-lg sm:text-2xl text-[#1E3A8A] tabular-nums leading-none">
+                <p className="font-mono font-bold text-base sm:text-xl text-[#1E3A8A] tabular-nums leading-none">
                   {formattedDisplayPrice}
                 </p>
               </div>
               <div className="flex items-center justify-end gap-1.5">
-                {displayCurrency !== 'NGN' && (
-                  <span className="text-[10px] text-slate-400 tabular-nums">
-                    {formatPrice(safePrice, safeCurrency, 'NGN')}
-                  </span>
-                )}
                 <label htmlFor="pdp-currency" className="sr-only">
-                  Currency
+                  Country and Currency
                 </label>
                 <select
                   id="pdp-currency"
+                  aria-label="Select country and currency"
                   value={displayCurrency}
                   onChange={(e) => onChangeCurrency(e.target.value as CurrencyCode)}
                   className="px-2 py-0.5 rounded-lg border border-slate-200 text-[11px] font-semibold text-[#0F172A] bg-[#F8FAFC] focus:outline-none focus:border-[#2563EB] cursor-pointer"
                 >
-                  <option value="NGN">NGN</option>
-                  <option value="USD">USD</option>
-                  <option value="GBP">GBP</option>
-                  <option value="EUR">EUR</option>
+                  {CURRENCY_OPTIONS.map((option) => (
+                    <option key={option.code} value={option.code}>
+                      {option.shortLabel}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -387,18 +504,33 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
         </div>
       </div>
 
-      {/* Bottom (Fixed at bottom): Side-by-Side WhatsApp Buttons */}
+      {/* Bottom (Fixed at bottom): Pay with Paystack + WhatsApp Actions */}
       <div className="shrink-0 bg-white/95 backdrop-blur-md border-t border-slate-200 px-4 py-2.5 sm:py-3 shadow-[0_-6px_24px_rgba(15,23,42,0.06)]">
-        <div className="max-w-2xl mx-auto grid grid-cols-2 gap-3">
+        <div className="max-w-2xl mx-auto grid grid-cols-3 gap-2 sm:gap-3">
+          <button
+            type="button"
+            onClick={handlePayWithPaystack}
+            disabled={payingWithPaystack || isOut}
+            className="w-full min-h-[46px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-display font-semibold text-xs sm:text-sm shadow-sm transition-colors whitespace-nowrap cursor-pointer"
+          >
+            {payingWithPaystack ? (
+              <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+            ) : (
+              <CreditCard className="w-4 h-4 shrink-0" />
+            )}
+            <span>{payingWithPaystack ? 'Starting...' : 'Pay'}</span>
+          </button>
+
           <a
             href={isAuthenticatedUser ? chatWhatsappUrl : '#signin-required'}
             target={isAuthenticatedUser ? '_blank' : undefined}
             rel={isAuthenticatedUser ? 'noopener noreferrer' : undefined}
             onClick={handleRecordWhatsAppOrder}
-            className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-3 sm:px-5 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] text-white font-display font-semibold text-xs sm:text-sm shadow-sm transition-colors whitespace-nowrap"
+            className="w-full min-h-[46px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] text-white font-display font-semibold text-xs sm:text-sm shadow-sm transition-colors whitespace-nowrap"
           >
             <WhatsAppIcon className="w-4 h-4 shrink-0" />
-            <span>Order on WhatsApp</span>
+            <span className="sm:hidden">WhatsApp</span>
+            <span className="hidden sm:inline">Order on WhatsApp</span>
           </a>
 
           <a
@@ -406,13 +538,86 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             target={isAuthenticatedUser ? '_blank' : undefined}
             rel={isAuthenticatedUser ? 'noopener noreferrer' : undefined}
             onClick={handleRecordWhatsAppOrder}
-            className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 px-3 sm:px-5 py-2.5 rounded-xl border-2 border-[#2563EB] bg-white hover:bg-[#EFF6FF] text-[#2563EB] font-display font-semibold text-xs sm:text-sm transition-colors whitespace-nowrap"
+            className="w-full min-h-[46px] inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-2.5 rounded-xl border-2 border-[#2563EB] bg-white hover:bg-[#EFF6FF] text-[#2563EB] font-display font-semibold text-xs sm:text-sm transition-colors whitespace-nowrap"
           >
             <PhoneCall className="w-4 h-4 shrink-0" />
-            <span>Call on WhatsApp</span>
+            <span className="sm:hidden">Call</span>
+            <span className="hidden sm:inline">Call on WhatsApp</span>
           </a>
         </div>
       </div>
+
+      {/* Paystack Checkout Modal (when inside preview iframe or awaiting secure checkout launch) */}
+      {paystackSession && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0F172A]/60 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Paystack checkout"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display font-bold text-lg text-[#0F172A]">
+                  Pay with Paystack
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5 truncate">
+                  {safeProductName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPaystackSession(null)}
+                aria-label="Close Paystack checkout"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-1.5 text-sm">
+              <div className="flex items-center justify-between text-slate-600">
+                <span>Storefront display</span>
+                <span className="font-mono font-semibold text-[#0F172A]">
+                  {formattedDisplayPrice}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-[#1E3A8A] font-semibold">
+                <span>Paystack charge (NGN)</span>
+                <span className="font-mono">{formattedNgnCharge}</span>
+              </div>
+              <div className="flex items-center justify-between text-xs text-slate-500">
+                <span>Reference</span>
+                <span className="font-mono">{paystackSession.reference}</span>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-500 leading-relaxed">
+              Paystack processes your payment in Nigerian Naira ({formattedNgnCharge}). Converted prices are for display only.
+            </p>
+
+            <div className="flex items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setPaystackSession(null)}
+                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <a
+                href={paystackSession.authorizationUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setPaystackSession(null)}
+                className="flex-2 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold transition-colors"
+              >
+                <span>Continue to Paystack</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Fullscreen Image Lightbox Modal */}
       {lightboxOpen && (

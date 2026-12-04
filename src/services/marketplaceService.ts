@@ -349,7 +349,11 @@ export function normalizeProduct(rawInput: unknown, docId = ''): Product {
 
   const rawCurrency = String(raw.currency || 'NGN');
   const currency: CurrencyCode =
-    rawCurrency === 'USD' || rawCurrency === 'GBP' || rawCurrency === 'EUR'
+    rawCurrency === 'USD' ||
+    rawCurrency === 'GBP' ||
+    rawCurrency === 'EUR' ||
+    rawCurrency === 'CAD' ||
+    rawCurrency === 'GHS'
       ? rawCurrency
       : 'NGN';
 
@@ -645,12 +649,23 @@ export async function signInWithEmail(
 export async function createAccountWithEmail(
   email: string,
   password: string,
-  username: string = ''
+  username: string = '',
+  country: string = 'Nigeria',
+  currency: CurrencyCode = 'NGN'
 ): Promise<FirebaseUser> {
   const cleanUsername = trimTo(username, 80);
   if (cleanUsername.length < 2) {
     throw new Error('Please enter a username (at least 2 characters).');
   }
+  const cleanCountry = trimTo(country, 100) || 'Nigeria';
+  const safeCurrency: CurrencyCode =
+    currency === 'USD' ||
+    currency === 'GBP' ||
+    currency === 'EUR' ||
+    currency === 'CAD' ||
+    currency === 'GHS'
+      ? currency
+      : 'NGN';
 
   try {
     const credential = await createUserWithEmailAndPassword(
@@ -669,6 +684,8 @@ export async function createAccountWithEmail(
         username: cleanUsername,
         email: credential.user.email || email.trim(),
         photoURL: credential.user.photoURL || '',
+        country: cleanCountry,
+        currency: safeCurrency,
         status: 'Active Buyer',
       });
     } catch {
@@ -4176,11 +4193,23 @@ function readCachedBuyerProfile(uid: string): UserBuyerProfile | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<UserBuyerProfile>;
     if (!parsed || typeof parsed !== 'object') return null;
+    const rawCurrency = parsed.currency;
+    const currency: CurrencyCode | undefined =
+      rawCurrency === 'NGN' ||
+      rawCurrency === 'USD' ||
+      rawCurrency === 'GBP' ||
+      rawCurrency === 'EUR' ||
+      rawCurrency === 'CAD' ||
+      rawCurrency === 'GHS'
+        ? rawCurrency
+        : undefined;
     return {
       uid: typeof parsed.uid === 'string' && parsed.uid ? parsed.uid : uid,
       username: typeof parsed.username === 'string' ? parsed.username : '',
       email: typeof parsed.email === 'string' ? parsed.email : '',
       photoURL: typeof parsed.photoURL === 'string' ? parsed.photoURL : '',
+      country: typeof parsed.country === 'string' ? parsed.country : undefined,
+      currency,
       status: parsed.status === 'Verified' ? 'Verified' : 'Active Buyer',
       createdAt: parsed.createdAt,
       updatedAt: parsed.updatedAt,
@@ -4245,6 +4274,8 @@ export async function saveUserAccountProfile(input: {
   username: string;
   email: string;
   photoURL?: string;
+  country?: string;
+  currency?: CurrencyCode;
   status?: 'Active Buyer' | 'Verified';
 }): Promise<UserBuyerProfile> {
   const cleanUid = trimTo(input?.uid, 128);
@@ -4252,14 +4283,33 @@ export async function saveUserAccountProfile(input: {
   const fallbackName = cleanEmail.split('@')[0] || 'Buyer';
   const cleanUsername = trimTo(input?.username, 80) || fallbackName;
   const cleanPhoto = typeof input?.photoURL === 'string' ? input.photoURL.trim().slice(0, 300000) : '';
+  const cleanCountry =
+    typeof input?.country === 'string' && input.country.trim()
+      ? trimTo(input.country, 100)
+      : undefined;
+  const cleanCurrency: CurrencyCode | undefined =
+    input?.currency === 'NGN' ||
+    input?.currency === 'USD' ||
+    input?.currency === 'GBP' ||
+    input?.currency === 'EUR' ||
+    input?.currency === 'CAD' ||
+    input?.currency === 'GHS'
+      ? input.currency
+      : undefined;
   const status: 'Active Buyer' | 'Verified' =
     input?.status === 'Verified' ? 'Verified' : 'Active Buyer';
+
+  const existingCached = cleanUid ? readCachedBuyerProfile(cleanUid) : null;
+  const resolvedCountry = cleanCountry ?? existingCached?.country;
+  const resolvedCurrency = cleanCurrency ?? existingCached?.currency;
 
   const cachedResult: UserBuyerProfile = {
     uid: cleanUid,
     username: cleanUsername,
     email: cleanEmail,
     photoURL: cleanPhoto,
+    ...(resolvedCountry ? { country: resolvedCountry } : {}),
+    ...(resolvedCurrency ? { currency: resolvedCurrency } : {}),
     status,
     updatedAt: Date.now(),
   };
@@ -4278,6 +4328,8 @@ export async function saveUserAccountProfile(input: {
       await updateDoc(subProfileRef, {
         username: cleanUsername,
         photoURL: cleanPhoto,
+        ...(resolvedCountry ? { country: resolvedCountry } : {}),
+        ...(resolvedCurrency ? { currency: resolvedCurrency } : {}),
         status,
         updatedAt: serverTimestamp(),
       });
@@ -4287,6 +4339,8 @@ export async function saveUserAccountProfile(input: {
         username: cleanUsername,
         email: cleanEmail,
         photoURL: cleanPhoto,
+        ...(resolvedCountry ? { country: resolvedCountry } : {}),
+        ...(resolvedCurrency ? { currency: resolvedCurrency } : {}),
         status,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -4304,6 +4358,8 @@ export async function saveUserAccountProfile(input: {
       await updateDoc(userDocRef, {
         displayName: cleanUsername,
         photoURL: cleanPhoto.slice(0, 1000),
+        ...(resolvedCountry ? { country: resolvedCountry } : {}),
+        ...(resolvedCurrency ? { currency: resolvedCurrency } : {}),
         updatedAt: serverTimestamp(),
       });
     } else {
@@ -4312,6 +4368,8 @@ export async function saveUserAccountProfile(input: {
         displayName: cleanUsername,
         email: cleanEmail,
         photoURL: cleanPhoto.slice(0, 1000),
+        ...(resolvedCountry ? { country: resolvedCountry } : {}),
+        ...(resolvedCurrency ? { currency: resolvedCurrency } : {}),
         role: 'buyer',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -4340,6 +4398,30 @@ export async function updateUserAccountAvatar(
     username,
     email,
     photoURL,
+    country: currentProfile?.country,
+    currency: currentProfile?.currency,
+    status: currentProfile?.status || 'Active Buyer',
+  });
+}
+
+export async function updateUserCurrencyPreference(
+  uid: string,
+  currency: CurrencyCode,
+  currentProfile?: UserBuyerProfile | null
+): Promise<UserBuyerProfile> {
+  const email = currentProfile?.email || auth.currentUser?.email || '';
+  const username =
+    currentProfile?.username ||
+    auth.currentUser?.displayName ||
+    email.split('@')[0] ||
+    'Buyer';
+  return saveUserAccountProfile({
+    uid,
+    username,
+    email,
+    photoURL: currentProfile?.photoURL || auth.currentUser?.photoURL || '',
+    country: currentProfile?.country,
+    currency,
     status: currentProfile?.status || 'Active Buyer',
   });
 }
@@ -4380,6 +4462,22 @@ export function subscribeUserAccountProfile(
         (typeof remoteRootProfile?.photoURL === 'string' && remoteRootProfile.photoURL) ||
         cached?.photoURL ||
         '';
+      const country =
+        (typeof remoteSubProfile?.country === 'string' && remoteSubProfile.country.trim()) ||
+        (typeof remoteRootProfile?.country === 'string' && remoteRootProfile.country.trim()) ||
+        cached?.country ||
+        undefined;
+      const rawCurrency =
+        remoteSubProfile?.currency || remoteRootProfile?.currency || cached?.currency;
+      const currency: CurrencyCode | undefined =
+        rawCurrency === 'NGN' ||
+        rawCurrency === 'USD' ||
+        rawCurrency === 'GBP' ||
+        rawCurrency === 'EUR' ||
+        rawCurrency === 'CAD' ||
+        rawCurrency === 'GHS'
+          ? rawCurrency
+          : undefined;
       const status: 'Active Buyer' | 'Verified' =
         remoteSubProfile?.status === 'Verified' || cached?.status === 'Verified'
           ? 'Verified'
@@ -4390,6 +4488,8 @@ export function subscribeUserAccountProfile(
         username,
         email,
         photoURL,
+        ...(country ? { country } : {}),
+        ...(currency ? { currency } : {}),
         status,
         createdAt: remoteSubProfile?.createdAt ?? cached?.createdAt,
         updatedAt: remoteSubProfile?.updatedAt ?? cached?.updatedAt,
@@ -4604,7 +4704,9 @@ export function subscribeUserOrders(
               data.currency === 'NGN' ||
               data.currency === 'USD' ||
               data.currency === 'GBP' ||
-              data.currency === 'EUR'
+              data.currency === 'EUR' ||
+              data.currency === 'CAD' ||
+              data.currency === 'GHS'
                 ? data.currency
                 : 'NGN',
             imageUrl: typeof data.imageUrl === 'string' ? data.imageUrl : '',

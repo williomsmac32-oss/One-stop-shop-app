@@ -6,6 +6,7 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
+import { CURRENCY_OPTIONS } from '../services/currencyService';
 import type {
   Category,
   CurrencyCode,
@@ -447,7 +448,7 @@ export const BuyerHomePage: React.FC<BuyerHomePageProps> = ({
                   htmlFor="currency-select"
                   className="block text-[11px] font-semibold text-slate-600 mb-1"
                 >
-                  Display Currency
+                  Country / Currency
                 </label>
                 <select
                   id="currency-select"
@@ -455,10 +456,11 @@ export const BuyerHomePage: React.FC<BuyerHomePageProps> = ({
                   onChange={(e) => onChangeCurrency(e.target.value as CurrencyCode)}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-[#F8FAFC] text-xs font-medium text-[#0F172A] focus:outline-none focus:border-[#2563EB] cursor-pointer"
                 >
-                  <option value="NGN">NGN (₦) — Primary</option>
-                  <option value="USD">USD ($)</option>
-                  <option value="GBP">GBP (£)</option>
-                  <option value="EUR">EUR (€)</option>
+                  {CURRENCY_OPTIONS.map((option) => (
+                    <option key={option.code} value={option.code}>
+                      {option.label}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>

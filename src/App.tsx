@@ -33,7 +33,15 @@ import {
   subscribeStoreWhatsAppNumber,
   subscribeUserAccountProfile,
   subscribeUserOrders,
+  updateUserCurrencyPreference,
 } from './services/marketplaceService';
+import {
+  fetchExchangeRates,
+  loadCurrencySelectionFromStorage,
+  normalizeCurrencyCode,
+  saveCurrencySelectionToStorage,
+} from './services/currencyService';
+import { verifyPaystackPayment } from './services/paystackService';
 import {
   getTrustedServerNowMs,
   syncTrustedServerTime,
@@ -281,9 +289,13 @@ function AppContent() {
 
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [initialCategoryFilter, setInitialCategoryFilter] = useState<string>('all');
-  const [displayCurrency, setDisplayCurrency] = useState<CurrencyCode>('NGN');
+  const [displayCurrency, setDisplayCurrency] = useState<CurrencyCode>(
+    () => loadCurrencySelectionFromStorage().currency
+  );
   const hasAppliedInitialAuthRoute = useRef(false);
   const handledSharedProductRef = useRef(false);
+  const syncedProfileCurrencyUidRef = useRef<string | null>(null);
+  const handledPaystackRefRef = useRef<string | null>(null);
 
   // Global PWA Install Prompt & Standalone Detection
   useEffect(() => {
@@ -417,6 +429,81 @@ function AppContent() {
       unsubOrders();
     };
   }, [authUser?.uid, authUser?.email, authUser?.displayName]);
+
+  // Hydrate displayCurrency from signed-in Firestore profile once per authenticated user
+  useEffect(() => {
+    if (!authUser?.uid) {
+      syncedProfileCurrencyUidRef.current = null;
+      return;
+    }
+    if (!buyerProfile || buyerProfile.uid !== authUser.uid) return;
+    if (syncedProfileCurrencyUidRef.current === authUser.uid) return;
+
+    if (buyerProfile.currency) {
+      const normalized = normalizeCurrencyCode(buyerProfile.currency);
+      setDisplayCurrency(normalized);
+      saveCurrencySelectionToStorage(normalized, buyerProfile.country);
+      syncedProfileCurrencyUidRef.current = authUser.uid;
+    }
+  }, [authUser?.uid, buyerProfile]);
+
+  const handleChangeCurrency = (nextCurrency: CurrencyCode) => {
+    const normalized = normalizeCurrencyCode(nextCurrency);
+    setDisplayCurrency(normalized);
+    saveCurrencySelectionToStorage(normalized);
+    if (authUser?.uid) {
+      syncedProfileCurrencyUidRef.current = authUser.uid;
+      void updateUserCurrencyPreference(authUser.uid, normalized, buyerProfile);
+    }
+  };
+
+  // Real-time Exchange Rate API sync (cached in localStorage for 1 hour)
+  useEffect(() => {
+    void fetchExchangeRates();
+    const interval = window.setInterval(() => {
+      void fetchExchangeRates();
+    }, 60 * 60 * 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  // Paystack redirect callback verification (?reference=... or ?trxref=...)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const url = new URL(window.location.href);
+      const ref = (
+        url.searchParams.get('reference') ||
+        url.searchParams.get('trxref') ||
+        ''
+      ).trim();
+      if (!ref || handledPaystackRefRef.current === ref) return;
+      handledPaystackRefRef.current = ref;
+
+      url.searchParams.delete('reference');
+      url.searchParams.delete('trxref');
+      window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+
+      void verifyPaystackPayment(ref)
+        .then((verification) => {
+          if (verification.verified) {
+            showToast(
+              `Payment confirmed (${verification.reference})`,
+              'success'
+            );
+          } else {
+            showToast(
+              `Payment status: ${verification.status || 'pending'}`,
+              'info'
+            );
+          }
+        })
+        .catch(() => {
+          // Ignore verification errors when key is not configured or reference is stale
+        });
+    } catch {
+      // Ignore malformed URL parameters
+    }
+  }, [showToast]);
 
   // Trusted Server Time Sync (monotonic elapsed anchor; immune to device clock spoofing)
   useEffect(() => {
@@ -616,6 +703,8 @@ function AppContent() {
         featuredProducts={featuredProducts}
         onSelectProduct={handleViewProduct}
         favoritesCount={authUser ? safeFavoriteIds.length : 0}
+        displayCurrency={displayCurrency}
+        onChangeCurrency={handleChangeCurrency}
         onAdminTrigger={() => {
           const unlocked = isAdminSessionAuthenticated();
           setAdminAuthed(unlocked);
@@ -634,7 +723,7 @@ function AppContent() {
             categories={safeCategories}
             platformSettings={platformSettings || DEFAULT_PLATFORM_SETTINGS}
             displayCurrency={displayCurrency}
-            onChangeCurrency={setDisplayCurrency}
+            onChangeCurrency={handleChangeCurrency}
             favoriteIds={authUser ? safeFavoriteIds : []}
             onToggleFavorite={handleToggleFavorite}
             onViewProduct={handleViewProduct}
@@ -666,11 +755,13 @@ function AppContent() {
               selectedProduct
             }
             userId={authUser?.uid}
+            userEmail={buyerProfile?.email || authUser?.email || ''}
+            buyerProfile={buyerProfile}
             platformSettings={platformSettings || DEFAULT_PLATFORM_SETTINGS}
             storeWhatsappNumber={storeWhatsappNumber}
             trustedNowMs={trustedNowMs}
             displayCurrency={displayCurrency}
-            onChangeCurrency={setDisplayCurrency}
+            onChangeCurrency={handleChangeCurrency}
             isFavorite={Boolean(authUser && safeFavoriteIds.includes(selectedProduct.id))}
             onToggleFavorite={handleToggleFavorite}
             onRequireAuth={() => {

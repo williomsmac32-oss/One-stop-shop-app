@@ -1,13 +1,16 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
 import {
   Bell,
+  Globe,
   Grid,
   Heart,
   Home,
   User,
 } from 'lucide-react';
+import { CURRENCY_OPTIONS } from '../services/currencyService';
 import type {
   AppScreen,
+  CurrencyCode,
   PlatformSettings,
   Product,
   UserProfile,
@@ -33,6 +36,8 @@ interface BuyerLayoutProps {
   featuredProducts: Product[];
   onSelectProduct: (product: Product) => void;
   favoritesCount: number;
+  displayCurrency: CurrencyCode;
+  onChangeCurrency: (currency: CurrencyCode) => void;
   onAdminTrigger?: () => void;
   children: React.ReactNode;
 }
@@ -45,6 +50,8 @@ export const BuyerLayout: React.FC<BuyerLayoutProps> = ({
   featuredProducts,
   onSelectProduct,
   favoritesCount,
+  displayCurrency,
+  onChangeCurrency,
   onAdminTrigger,
   children,
 }) => {
@@ -121,8 +128,28 @@ export const BuyerLayout: React.FC<BuyerLayoutProps> = ({
             ))}
           </nav>
 
-          {/* Zone 3: Primary Action & Notification Control */}
-          <div className="flex items-center gap-2.5 shrink-0 relative">
+          {/* Zone 3: Currency Switcher, Notification Control & Account */}
+          <div className="flex items-center gap-2 shrink-0 relative">
+            <div className="relative flex items-center">
+              <Globe className="w-3.5 h-3.5 text-[#2563EB] absolute left-2.5 pointer-events-none" />
+              <label htmlFor="header-currency-select" className="sr-only">
+                Country and Currency
+              </label>
+              <select
+                id="header-currency-select"
+                aria-label="Select country and currency"
+                value={displayCurrency}
+                onChange={(e) => onChangeCurrency(e.target.value as CurrencyCode)}
+                className="h-10 max-w-[138px] sm:max-w-[200px] pl-7 pr-2.5 rounded-xl border border-slate-200 bg-white hover:border-[#BFDBFE] text-xs font-semibold text-[#0F172A] focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE] cursor-pointer truncate"
+              >
+                {CURRENCY_OPTIONS.map((option) => (
+                  <option key={option.code} value={option.code}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <button
               type="button"
               onClick={() => setNotifOpen((prev) => !prev)}

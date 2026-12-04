@@ -1,52 +1,91 @@
+import {
+  convertFromNgn,
+  convertToNgn,
+  getCachedExchangeRates,
+  hasLiveExchangeRate,
+  normalizeCurrencyCode,
+  type ExchangeRatesMap,
+} from '../services/currencyService';
 import type { CurrencyCode, ProductAvailability } from '../types/marketplace';
 
-const EXCHANGE_RATES_FROM_NGN: Record<CurrencyCode, number> = {
-  NGN: 1,
-  USD: 1 / 1600,
-  GBP: 1 / 2050,
-  EUR: 1 / 1720,
+const CURRENCY_LOCALES: Record<CurrencyCode, string> = {
+  NGN: 'en-NG',
+  USD: 'en-US',
+  GBP: 'en-GB',
+  GHS: 'en-GH',
+  EUR: 'en-IE',
+  CAD: 'en-CA',
 };
+
+export function formatCurrencyValue(
+  amount: number,
+  currency: CurrencyCode = 'NGN'
+): string {
+  const safeAmount = Number.isFinite(Number(amount)) ? Number(amount) : 0;
+  const safeCurrency = normalizeCurrencyCode(currency);
+
+  if (safeCurrency === 'NGN') {
+    return new Intl.NumberFormat('en-NG', {
+      style: 'currency',
+      currency: 'NGN',
+      maximumFractionDigits: 0,
+    }).format(Math.round(safeAmount));
+  }
+
+  const maxDigits = safeAmount >= 100 ? 0 : 2;
+  return new Intl.NumberFormat(CURRENCY_LOCALES[safeCurrency], {
+    style: 'currency',
+    currency: safeCurrency,
+    minimumFractionDigits: 0,
+    maximumFractionDigits: maxDigits,
+  }).format(safeAmount);
+}
 
 export function formatPrice(
   amountInBase: number,
   baseCurrency: CurrencyCode = 'NGN',
-  displayCurrency: CurrencyCode = baseCurrency
+  displayCurrency: CurrencyCode = baseCurrency,
+  rates: ExchangeRatesMap = getCachedExchangeRates()
 ): string {
   const numericAmount = Number(amountInBase);
   const validAmount = Number.isFinite(numericAmount) ? numericAmount : 0;
-  const safeBase: CurrencyCode =
-    baseCurrency && EXCHANGE_RATES_FROM_NGN[baseCurrency] ? baseCurrency : 'NGN';
-  const safeDisplay: CurrencyCode =
-    displayCurrency && EXCHANGE_RATES_FROM_NGN[displayCurrency]
-      ? displayCurrency
-      : safeBase;
+  const safeBase = normalizeCurrencyCode(baseCurrency);
+  const safeDisplay = normalizeCurrencyCode(displayCurrency || safeBase);
 
-  let converted = validAmount;
-  if (safeBase !== safeDisplay) {
-    const ngnValue =
-      safeBase === 'NGN'
-        ? validAmount
-        : validAmount / EXCHANGE_RATES_FROM_NGN[safeBase];
-    converted = ngnValue * EXCHANGE_RATES_FROM_NGN[safeDisplay];
+  const ngnAmount = convertToNgn(validAmount, safeBase, rates);
+  if (safeDisplay === 'NGN' || !hasLiveExchangeRate(safeDisplay, rates)) {
+    return formatCurrencyValue(ngnAmount, 'NGN');
   }
 
-  if (safeDisplay === 'NGN') {
-    return `₦${new Intl.NumberFormat('en-NG', {
-      maximumFractionDigits: 0,
-    }).format(Math.round(converted))}`;
+  const converted = convertFromNgn(ngnAmount, safeDisplay, rates);
+  return formatCurrencyValue(converted.amount, converted.currency);
+}
+
+export function formatStorefrontPrice(
+  amountInBase: number,
+  baseCurrency: CurrencyCode = 'NGN',
+  displayCurrency: CurrencyCode = baseCurrency,
+  rates: ExchangeRatesMap = getCachedExchangeRates()
+): string {
+  const numericAmount = Number(amountInBase);
+  const validAmount = Number.isFinite(numericAmount) ? numericAmount : 0;
+  const safeBase = normalizeCurrencyCode(baseCurrency);
+  const safeDisplay = normalizeCurrencyCode(displayCurrency || safeBase);
+
+  const ngnAmount = convertToNgn(validAmount, safeBase, rates);
+  const ngnFormatted = formatCurrencyValue(ngnAmount, 'NGN');
+
+  if (safeDisplay === 'NGN' || !hasLiveExchangeRate(safeDisplay, rates)) {
+    return ngnFormatted;
   }
 
-  const localeMap: Record<Exclude<CurrencyCode, 'NGN'>, string> = {
-    USD: 'en-US',
-    GBP: 'en-GB',
-    EUR: 'de-DE',
-  };
+  const converted = convertFromNgn(ngnAmount, safeDisplay, rates);
+  if (converted.usedFallback) {
+    return ngnFormatted;
+  }
 
-  return new Intl.NumberFormat(localeMap[safeDisplay], {
-    style: 'currency',
-    currency: safeDisplay,
-    maximumFractionDigits: 2,
-  }).format(converted);
+  const convertedFormatted = formatCurrencyValue(converted.amount, converted.currency);
+  return `${ngnFormatted} / ${convertedFormatted}`;
 }
 
 export interface WhatsAppValidationResult {

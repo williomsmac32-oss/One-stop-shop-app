@@ -376,7 +376,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       const msg =
         err instanceof Error ? err.message : 'Upload failed. Please try again.';
       setFeedback({ type: 'error', text: msg });
-      showToast('Upload failed. Please try again.', 'error');
+      showToast(msg, 'error');
     } finally {
       setUploadingProductImage(false);
     }
@@ -399,7 +399,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
           ? err.message
           : 'ImgBB image upload failed. Please try again or paste an image URL.';
       setFeedback({ type: 'error', text: msg });
-      showToast('Upload failed. Please try again.', 'error');
+      showToast(msg, 'error');
     } finally {
       setUploadingCatImage(false);
     }
@@ -422,7 +422,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
           ? err.message
           : 'ImgBB image upload failed. Please try again or paste an image URL.';
       setFeedback({ type: 'error', text: msg });
-      showToast('Upload failed. Please try again.', 'error');
+      showToast(msg, 'error');
     } finally {
       setUploadingEditCatImage(false);
     }
@@ -658,7 +658,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       const msg =
         err instanceof Error ? err.message : 'Upload failed. Please try again.';
       setFeedback({ type: 'error', text: msg });
-      showToast('Upload failed. Please try again.', 'error');
+      showToast(msg, 'error');
     } finally {
       setUploadingEditProductImage(false);
     }

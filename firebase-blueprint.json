@@ -31,6 +31,17 @@
           "maxLength": 1000,
           "description": "Profile picture URL."
         },
+        "country": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100,
+          "description": "User selected country."
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["NGN", "USD", "GBP", "EUR", "CAD", "GHS"],
+          "description": "Preferred storefront display currency code."
+        },
         "role": {
           "type": "string",
           "enum": ["buyer", "seller", "admin"],
@@ -378,7 +389,7 @@
         },
         "currency": {
           "type": "string",
-          "enum": ["NGN", "USD", "GBP", "EUR"]
+          "enum": ["NGN", "USD", "GBP", "EUR", "CAD", "GHS"]
         },
         "categoryId": {
           "type": "string",
@@ -394,6 +405,24 @@
         "condition": {
           "type": "string",
           "enum": ["Brand New", "Fairly Used", "Used", "Refurbished"]
+        },
+        "specifications": {
+          "type": "object"
+        },
+        "universityId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "universityCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20
+        },
+        "universityName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 140
         },
         "imageUrl": {
           "type": "string",
@@ -591,6 +620,14 @@
           "minLength": 0,
           "maxLength": 20
         },
+        "showcaseSeeded": {
+          "type": "boolean"
+        },
+        "showcaseWhatsappSynced": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time"
@@ -722,6 +759,15 @@
           "minLength": 0,
           "maxLength": 300000
         },
+        "country": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["NGN", "USD", "GBP", "EUR", "CAD", "GHS"]
+        },
         "status": {
           "type": "string",
           "enum": ["Active Buyer", "Verified"]
@@ -768,7 +814,7 @@
         },
         "currency": {
           "type": "string",
-          "enum": ["NGN", "USD", "GBP", "EUR"]
+          "enum": ["NGN", "USD", "GBP", "EUR", "CAD", "GHS"]
         },
         "imageUrl": {
           "type": "string",

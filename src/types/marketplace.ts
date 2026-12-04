@@ -49,7 +49,7 @@ export type ProductAvailability = 'in_stock' | 'limited' | 'out_of_stock';
 
 export type ProductCondition = 'Brand New' | 'Fairly Used' | 'Used' | 'Refurbished';
 
-export type CurrencyCode = 'NGN' | 'USD' | 'GBP' | 'EUR';
+export type CurrencyCode = 'NGN' | 'USD' | 'GBP' | 'EUR' | 'CAD' | 'GHS';
 
 export interface University {
   id: string;
@@ -162,6 +162,8 @@ export interface UserProfile {
   username?: string;
   email: string;
   photoURL?: string;
+  country?: string;
+  currency?: CurrencyCode;
   role: UserRole;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -172,6 +174,8 @@ export interface UserBuyerProfile {
   username: string;
   email: string;
   photoURL?: string;
+  country?: string;
+  currency?: CurrencyCode;
   status: 'Active Buyer' | 'Verified';
   createdAt?: unknown;
   updatedAt?: unknown;

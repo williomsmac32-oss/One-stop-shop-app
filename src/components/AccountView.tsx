@@ -18,7 +18,13 @@ import {
   User,
   UserPlus,
   X,
+  Globe,
 } from 'lucide-react';
+import {
+  COUNTRY_OPTIONS,
+  getCurrencyForCountry,
+  saveCurrencySelectionToStorage,
+} from '../services/currencyService';
 import {
   DEFAULT_STORE_WHATSAPP_NUMBER,
   createAccountWithEmail,
@@ -113,6 +119,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const { showToast } = useToast();
   const [authMode, setAuthMode] = useState<AuthMode>('signin');
   const [username, setUsername] = useState('');
+  const [country, setCountry] = useState('Nigeria');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loadingAction, setLoadingAction] = useState<
@@ -343,7 +350,15 @@ export const AccountView: React.FC<AccountViewProps> = ({
 
     setLoadingAction('create');
     try {
-      await createAccountWithEmail(email, password, username);
+      const selectedCurrency = getCurrencyForCountry(country);
+      saveCurrencySelectionToStorage(selectedCurrency, country);
+      await createAccountWithEmail(
+        email,
+        password,
+        username,
+        country,
+        selectedCurrency
+      );
       setPassword('');
       showToast('Account created! Welcome to ONE STOP SHOP.', 'success');
       onAuthSuccess();
@@ -472,6 +487,15 @@ export const AccountView: React.FC<AccountViewProps> = ({
                   </span>
                 </div>
                 <p className="text-sm text-slate-600 truncate">{userEmail}</p>
+                {(buyerProfile?.country || buyerProfile?.currency) && (
+                  <p className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                    <Globe className="w-3.5 h-3.5 text-[#2563EB]" />
+                    <span>
+                      {buyerProfile?.country || 'Global'}
+                      {buyerProfile?.currency ? ` · ${buyerProfile.currency}` : ''}
+                    </span>
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -658,33 +682,64 @@ export const AccountView: React.FC<AccountViewProps> = ({
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {authMode === 'signup' && (
-            <div>
-              <label
-                htmlFor="account-auth-username"
-                className="block text-xs font-semibold text-slate-700 mb-1.5"
-              >
-                Username
-              </label>
-              <div className="relative">
-                <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  id="account-auth-username"
-                  type="text"
-                  value={username}
-                  onChange={(e) => {
-                    setUsername(e.target.value);
-                    if (authError) setAuthError(null);
-                  }}
-                  disabled={isBusy}
-                  autoComplete="username"
-                  placeholder="e.g., AlexShopper"
-                  minLength={2}
-                  maxLength={80}
-                  required
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE] disabled:bg-slate-50"
-                />
+            <>
+              <div>
+                <label
+                  htmlFor="account-auth-username"
+                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                >
+                  Username
+                </label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="account-auth-username"
+                    type="text"
+                    value={username}
+                    onChange={(e) => {
+                      setUsername(e.target.value);
+                      if (authError) setAuthError(null);
+                    }}
+                    disabled={isBusy}
+                    autoComplete="username"
+                    placeholder="e.g., AlexShopper"
+                    minLength={2}
+                    maxLength={80}
+                    required
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-[#0F172A] placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE] disabled:bg-slate-50"
+                  />
+                </div>
               </div>
-            </div>
+
+              <div>
+                <label
+                  htmlFor="account-auth-country"
+                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                >
+                  Country
+                </label>
+                <div className="relative">
+                  <Globe className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    id="account-auth-country"
+                    value={country}
+                    onChange={(e) => {
+                      setCountry(e.target.value);
+                      if (authError) setAuthError(null);
+                    }}
+                    disabled={isBusy}
+                    required
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm text-[#0F172A] focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#DBEAFE] disabled:bg-slate-50 cursor-pointer"
+                  >
+                    {COUNTRY_OPTIONS.map((opt) => (
+                      <option key={opt.name} value={opt.name}>
+                        {opt.name} ({opt.currency})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </>
           )}
 
           <div>
