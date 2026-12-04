@@ -1,7 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
 import { AccountView } from './components/AccountView';
-import { AdminConsole } from './components/AdminConsole';
+import {
+  AdminConsole,
+  parseAdminTab,
+  type AdminTab,
+} from './components/AdminConsole';
 import {
   ADMIN_SESSION_STORAGE_KEY,
   AdminPasswordModal,
@@ -65,6 +69,7 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 const ADMIN_SCREEN_STORAGE_KEY = 'onestopshop_admin_screen';
+const ADMIN_TAB_STORAGE_KEY = 'onestopshop_admin_tab';
 const LEGACY_ADMIN_SESSION_STORAGE_KEY = 'campus_market_admin_authed';
 const SAVED_FAVORITES_STORAGE_KEY = 'onestopshop_saved_favorites';
 const LEGACY_FAVORITES_STORAGE_KEY = 'campus_market_guest_favorites';
@@ -165,6 +170,34 @@ function isAdminSessionAuthenticated(): boolean {
   return safeGetSession(ADMIN_SESSION_STORAGE_KEY) === 'true';
 }
 
+function resolveInitialAdminTab(allowUrlTab: boolean): AdminTab {
+  if (allowUrlTab && typeof window !== 'undefined') {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const queryTab = parseAdminTab(params.get('tab'));
+      if (queryTab) return queryTab;
+      const hashTab = parseAdminTab(window.location.hash.replace(/^#/, ''));
+      if (hashTab) return hashTab;
+    } catch {
+      // Ignore URL parse errors
+    }
+  }
+  const stored = parseAdminTab(safeGetSession(ADMIN_TAB_STORAGE_KEY));
+  return stored || 'all-live-products';
+}
+
+function clearAdminTabUrlParam(): void {
+  try {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('tab');
+    const cleanHash = parseAdminTab(url.hash.replace(/^#/, '')) ? '' : url.hash;
+    window.history.replaceState(null, '', url.pathname + url.search + cleanHash);
+  } catch {
+    // Ignore history restrictions
+  }
+}
+
 interface ErrorBoundaryState {
   hasError: boolean;
 }
@@ -235,6 +268,7 @@ function AppContent() {
   const [screen, setScreen] = useState<AppScreen>(() => {
     if (initialDirectAdminAttempt) {
       safeRemoveSession(ADMIN_SCREEN_STORAGE_KEY);
+      safeRemoveSession(ADMIN_TAB_STORAGE_KEY);
       try {
         window.history.replaceState(null, '', '/');
       } catch {
@@ -250,6 +284,10 @@ function AppContent() {
     }
     return 'buyer-home';
   });
+
+  const [adminTab, setAdminTab] = useState<AdminTab>(() =>
+    resolveInitialAdminTab(!initialDirectAdminAttempt && isAdminSessionAuthenticated())
+  );
 
   const [authUser, setAuthUser] = useState<FirebaseUser | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
@@ -648,14 +686,16 @@ function AppContent() {
   // 0. Dynamic 3-Screen Splash Sequence (first visit only via hasSeenSplash)
   if (showSplash && !(screen === 'admin-console' && isAdminUnlocked)) {
     return (
-      <SplashScreen
-        initialScreens={safeSplashScreens}
-        onComplete={() => {
-          safeSetLocal(SPLASH_SEEN_KEY, '1');
-          setShowSplash(false);
-          setScreen(authUser ? 'buyer-home' : 'buyer-account');
-        }}
-      />
+      <div className="min-h-screen max-w-md mx-auto bg-[#F8FAFC] shadow-sm relative overflow-x-hidden">
+        <SplashScreen
+          initialScreens={safeSplashScreens}
+          onComplete={() => {
+            safeSetLocal(SPLASH_SEEN_KEY, '1');
+            setShowSplash(false);
+            setScreen(authUser ? 'buyer-home' : 'buyer-account');
+          }}
+        />
+      </div>
     );
   }
 
@@ -667,16 +707,26 @@ function AppContent() {
         platformSettings={platformSettings || DEFAULT_PLATFORM_SETTINGS}
         storeWhatsappNumber={storeWhatsappNumber}
         trustedNowMs={trustedNowMs}
+        initialTab={adminTab}
+        onTabChange={(nextTab) => {
+          setAdminTab(nextTab);
+          safeSetSession(ADMIN_TAB_STORAGE_KEY, nextTab);
+        }}
         onLockAdmin={() => {
           safeRemoveSession(ADMIN_SESSION_STORAGE_KEY);
           safeRemoveSession(LEGACY_ADMIN_SESSION_STORAGE_KEY);
           safeRemoveSession(ADMIN_SCREEN_STORAGE_KEY);
+          safeRemoveSession(ADMIN_TAB_STORAGE_KEY);
+          clearAdminTabUrlParam();
           setAdminAuthed(false);
+          setAdminTab('all-live-products');
           setShowAdminPrompt(false);
           setScreen('buyer-home');
         }}
         onExitAdmin={() => {
           safeRemoveSession(ADMIN_SCREEN_STORAGE_KEY);
+          safeRemoveSession(ADMIN_TAB_STORAGE_KEY);
+          clearAdminTabUrlParam();
           setScreen('buyer-home');
         }}
       />
@@ -689,7 +739,7 @@ function AppContent() {
     screen === 'admin-console' ? 'buyer-home' : screen;
 
   return (
-    <>
+    <div className="min-h-screen max-w-md mx-auto bg-[#F8FAFC] shadow-sm relative overflow-x-hidden">
       <BuyerLayout
         activeScreen={activeBuyerScreen}
         onNavigate={(next) => {
@@ -836,7 +886,7 @@ function AppContent() {
       {!showAdminPrompt && (
         <FloatingAiChat elevatedBottom={activeBuyerScreen === 'product-detail'} />
       )}
-    </>
+    </div>
   );
 }
 
@@ -844,9 +894,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <div className="min-h-screen w-full bg-[#F1F5F9]">
-        <div className="min-h-screen max-w-md mx-auto bg-[#F8FAFC] shadow-sm relative overflow-x-hidden">
-          <AppContent />
-        </div>
+        <AppContent />
       </div>
     </ErrorBoundary>
   );

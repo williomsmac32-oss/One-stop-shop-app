@@ -459,7 +459,7 @@ service cloud.firestore {
     // Users (PII Protected; only admin can upgrade role to seller)
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isPrimaryAdmin();
+      allow list: if isAdmin();
 
       allow create: if isSignedIn()
         && isValidId(userId)
@@ -493,8 +493,8 @@ service cloud.firestore {
 
       // Buyer Favorites Subcollection
       match /favorites/{productId} {
-        allow get: if isValidId(userId) && isValidId(productId) && isOwner(userId);
-        allow list: if isValidId(userId) && isOwner(userId);
+        allow get: if isValidId(userId) && isValidId(productId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
         allow create: if isSignedIn()
           && isValidId(userId)
           && isValidId(productId)
@@ -925,10 +925,21 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(settingId);
     }
 
+    // Collection Group Queries (Admin Customer Directory & Order Analytics)
+    match /{path=**}/orders/{orderId} {
+      allow get: if isAdmin();
+      allow list: if isAdmin();
+    }
+
+    match /{path=**}/profile/{profileId} {
+      allow get: if isAdmin();
+      allow list: if isAdmin();
+    }
+
     // Audit Logs (Admin append-only)
     match /auditLogs/{logId} {
       allow get: if isValidId(logId) && isAdmin();
-      allow list: if isPrimaryAdmin();
+      allow list: if isAdmin();
       allow create: if isAdmin()
         && isValidId(logId)
         && isValidAuditLog(incoming())

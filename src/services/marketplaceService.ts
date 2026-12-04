@@ -7,6 +7,7 @@ import {
 } from 'firebase/auth';
 import {
   collection,
+  collectionGroup,
   deleteDoc,
   deleteField,
   doc,
@@ -2135,17 +2136,169 @@ export function subscribeAllSellersAdmin(
 }
 
 export function subscribeAllUsersAdmin(
-  onData: (users: UserProfile[]) => void
+  onData: (users: UserProfile[]) => void,
+  onError?: (err: Error) => void
 ): Unsubscribe {
   return onSnapshot(
     collection(db, 'users'),
     (snap) => {
-      onData(snap.docs.map((d) => d.data() as UserProfile));
+      const list: UserProfile[] = snap.docs.map((docSnap) => {
+        const raw = (docSnap.data() || {}) as Record<string, unknown>;
+        const base: UserProfile = normalizeUserProfile(raw, docSnap.id) ?? {
+          uid: docSnap.id,
+          displayName: 'ONE STOP SHOP Member',
+          email: '',
+          photoURL: '',
+          role: 'buyer',
+        };
+        return {
+          ...base,
+          country:
+            typeof raw.country === 'string' && raw.country.trim()
+              ? raw.country.trim()
+              : undefined,
+          currency:
+            raw.currency === 'NGN' ||
+            raw.currency === 'USD' ||
+            raw.currency === 'GBP' ||
+            raw.currency === 'EUR' ||
+            raw.currency === 'CAD' ||
+            raw.currency === 'GHS'
+              ? (raw.currency as CurrencyCode)
+              : undefined,
+          createdAt: raw.createdAt,
+          updatedAt: raw.updatedAt,
+        };
+      });
+      list.sort((a, b) => {
+        const aTime =
+          timestampToMillis(a.updatedAt) ?? timestampToMillis(a.createdAt) ?? 0;
+        const bTime =
+          timestampToMillis(b.updatedAt) ?? timestampToMillis(b.createdAt) ?? 0;
+        return bTime - aTime;
+      });
+      onData(list);
     },
-    () => {
+    (error) => {
+      const message = formatReadableServiceError(
+        error,
+        'Unable to load Customer Directory from Firestore.'
+      );
+      onError?.(new Error(message));
       onData([]);
     }
   );
+}
+
+export async function fetchCustomerOrdersAdmin(
+  uid: string
+): Promise<UserOrderRecord[]> {
+  const cleanUid = trimTo(uid, 128);
+  if (!cleanUid) return [];
+
+  const path = `users/${cleanUid}/orders`;
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'users', cleanUid, 'orders'), orderBy('createdAtMs', 'desc'))
+    );
+    return snap.docs.map((docSnap) => {
+      const data = (docSnap.data() || {}) as Record<string, unknown>;
+      const createdMs =
+        typeof data.createdAtMs === 'number' && Number.isFinite(data.createdAtMs)
+          ? data.createdAtMs
+          : timestampToMillis(data.createdAt) ?? Date.now();
+      return {
+        id: typeof data.id === 'string' && data.id ? data.id : docSnap.id,
+        productId: typeof data.productId === 'string' ? data.productId : '',
+        productName:
+          typeof data.productName === 'string' && data.productName
+            ? data.productName
+            : 'Product',
+        price: typeof data.price === 'string' && data.price ? data.price : '₦0',
+        numericPrice:
+          typeof data.numericPrice === 'number' ? data.numericPrice : undefined,
+        currency:
+          data.currency === 'NGN' ||
+          data.currency === 'USD' ||
+          data.currency === 'GBP' ||
+          data.currency === 'EUR' ||
+          data.currency === 'CAD' ||
+          data.currency === 'GHS'
+            ? data.currency
+            : 'NGN',
+        imageUrl: typeof data.imageUrl === 'string' ? data.imageUrl : '',
+        whatsappNumber:
+          typeof data.whatsappNumber === 'string' ? data.whatsappNumber : '',
+        createdAt: data.createdAt,
+        createdAtMs: createdMs,
+      };
+    });
+  } catch (error) {
+    throw new Error(
+      formatReadableServiceError(
+        error,
+        `Unable to load orders for ${path}.`
+      )
+    );
+  }
+}
+
+export async function fetchAllCustomerOrderCountsAdmin(): Promise<
+  Record<string, { orderCount: number; lastOrderMs: number }>
+> {
+  try {
+    const snap = await getDocs(collectionGroup(db, 'orders'));
+    const stats: Record<string, { orderCount: number; lastOrderMs: number }> = {};
+    snap.docs.forEach((docSnap) => {
+      const customerUid = docSnap.ref.parent.parent?.id;
+      if (!customerUid) return;
+      const data = (docSnap.data() || {}) as Record<string, unknown>;
+      const createdMs =
+        typeof data.createdAtMs === 'number' && Number.isFinite(data.createdAtMs)
+          ? data.createdAtMs
+          : timestampToMillis(data.createdAt) ?? 0;
+      const prev = stats[customerUid] || { orderCount: 0, lastOrderMs: 0 };
+      stats[customerUid] = {
+        orderCount: prev.orderCount + 1,
+        lastOrderMs: Math.max(prev.lastOrderMs, createdMs),
+      };
+    });
+    return stats;
+  } catch {
+    return {};
+  }
+}
+
+export async function adminUpdateCustomerRole(
+  uid: string,
+  role: UserRole
+): Promise<void> {
+  const cleanUid = trimTo(uid, 128);
+  if (!cleanUid) {
+    throw new Error('Customer UID is required.');
+  }
+  const path = `users/${cleanUid}`;
+  try {
+    await updateDoc(doc(db, 'users', cleanUid), {
+      role,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminDeleteCustomerProfile(uid: string): Promise<void> {
+  const cleanUid = trimTo(uid, 128);
+  if (!cleanUid) {
+    throw new Error('Customer UID is required.');
+  }
+  const path = `users/${cleanUid}`;
+  try {
+    await deleteDoc(doc(db, 'users', cleanUid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
 }
 
 export function subscribeAuditLogsAdmin(

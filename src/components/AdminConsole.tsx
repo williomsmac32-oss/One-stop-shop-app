@@ -20,6 +20,7 @@ import {
   Tag,
   Trash2,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -65,23 +66,42 @@ import {
   validateAndNormalizeWhatsApp,
 } from '../utils/formatters';
 import { CampusMarketLogo, ProductImage } from './CampusMarketLogo';
+import { CustomerDirectory } from './CustomerDirectory';
 import { useToast } from './Toast';
+
+export type AdminTab =
+  | 'all-live-products'
+  | 'add-new-product'
+  | 'categories'
+  | 'banners'
+  | 'customers'
+  | 'settings';
+
+const VALID_ADMIN_TABS: ReadonlySet<AdminTab> = new Set<AdminTab>([
+  'all-live-products',
+  'add-new-product',
+  'categories',
+  'banners',
+  'customers',
+  'settings',
+]);
+
+export function parseAdminTab(value: string | null | undefined): AdminTab | null {
+  if (!value) return null;
+  const normalized = value.trim().toLowerCase() as AdminTab;
+  return VALID_ADMIN_TABS.has(normalized) ? normalized : null;
+}
 
 interface AdminConsoleProps {
   categories: Category[];
   platformSettings: PlatformSettings;
   storeWhatsappNumber?: string;
   trustedNowMs?: number;
+  initialTab?: AdminTab;
+  onTabChange?: (tab: AdminTab) => void;
   onLockAdmin: () => void;
   onExitAdmin: () => void;
 }
-
-type AdminTab =
-  | 'all-live-products'
-  | 'add-new-product'
-  | 'categories'
-  | 'banners'
-  | 'settings';
 
 const CONDITION_OPTIONS: ProductCondition[] = [
   'Brand New',
@@ -131,11 +151,15 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   categories,
   platformSettings,
   storeWhatsappNumber = DEFAULT_STORE_WHATSAPP_NUMBER,
+  initialTab = 'all-live-products',
+  onTabChange,
   onLockAdmin,
   onExitAdmin,
 }) => {
   const { showToast } = useToast();
-  const [activeTab, setActiveTab] = useState<AdminTab>('all-live-products');
+  const [activeTab, setActiveTab] = useState<AdminTab>(
+    () => parseAdminTab(initialTab) || 'all-live-products'
+  );
   const [products, setProducts] = useState<Product[]>([]);
   const [campusStore, setCampusStore] = useState(() =>
     getCampusExtensionsSnapshot()
@@ -270,6 +294,48 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       { isAdmin: true }
     );
   }, []);
+
+  useEffect(() => {
+    const normalized = parseAdminTab(initialTab);
+    if (normalized) {
+      setActiveTab(normalized);
+    }
+  }, [initialTab]);
+
+  const handleSelectTab = (nextTab: AdminTab) => {
+    setActiveTab(nextTab);
+    onTabChange?.(nextTab);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', nextTab);
+      window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    } catch {
+      // Ignore history restrictions
+    }
+  };
+
+  useEffect(() => {
+    const syncTabFromUrl = () => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const queryTab = parseAdminTab(params.get('tab'));
+        const hashTab = parseAdminTab(window.location.hash.replace(/^#/, ''));
+        const next = queryTab || hashTab;
+        if (next) {
+          setActiveTab(next);
+          onTabChange?.(next);
+        }
+      } catch {
+        // Ignore URL parse issues
+      }
+    };
+    window.addEventListener('popstate', syncTabFromUrl);
+    window.addEventListener('hashchange', syncTabFromUrl);
+    return () => {
+      window.removeEventListener('popstate', syncTabFromUrl);
+      window.removeEventListener('hashchange', syncTabFromUrl);
+    };
+  }, [onTabChange]);
 
   useEffect(() => {
     const unsubProducts = subscribeAllProductsAdmin(setProducts);
@@ -842,6 +908,10 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       badge: customBanners.length || undefined,
     },
     {
+      id: 'customers',
+      label: 'Customer Directory',
+    },
+    {
       id: 'settings',
       label: 'Settings',
     },
@@ -896,7 +966,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => handleSelectTab(tab.id)}
                 className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   isActive
                     ? 'bg-[#2563EB] text-white shadow-xs'
@@ -958,14 +1028,24 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   {products.length} total ONE STOP SHOP listings in inventory
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab('add-new-product')}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer shrink-0"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add New Product</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleSelectTab('customers')}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-[#BFDBFE] text-[#1E3A8A] text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                >
+                  <Users className="w-4 h-4" />
+                  <span>Customer Directory</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectTab('add-new-product')}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#2563EB] hover:bg-[#1E3A8A] text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add New Product</span>
+                </button>
+              </div>
             </div>
 
             {/* Search Bar (Searches ONLY by Product Title or Category) */}
@@ -2405,7 +2485,12 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         )}
 
         {/* ================================================================ */}
-        {/* TAB 5: SETTINGS (WhatsApp, Splash Screens, Legal, Password)      */}
+        {/* TAB 5: CUSTOMER DIRECTORY                                        */}
+        {/* ================================================================ */}
+        {activeTab === 'customers' && <CustomerDirectory />}
+
+        {/* ================================================================ */}
+        {/* TAB 6: SETTINGS (WhatsApp, Splash Screens, Legal, Password)      */}
         {/* ================================================================ */}
         {activeTab === 'settings' && (
           <div className="space-y-6 max-w-4xl">
