@@ -25,7 +25,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { MARKETPLACE_ASSETS } from '../assets/marketplaceAssets';
-import { ADMIN_PASSWORD } from '../config/admin';
+import { ADMIN_LOGIN_PASSWORD } from '../config/admin';
 import {
   auth,
   db,
@@ -3737,43 +3737,10 @@ export async function adminDeleteCustomBanner(
   });
 }
 
-export const DEFAULT_ADMIN_PASSWORD = ADMIN_PASSWORD;
+export const DEFAULT_ADMIN_PASSWORD = ADMIN_LOGIN_PASSWORD;
 
 export async function fetchAdminPassword(): Promise<string> {
-  const overlay = readAdminOverlay();
-  const localPassword =
-    typeof overlay.adminPassword === 'string' && overlay.adminPassword.length > 0
-      ? overlay.adminPassword
-      : undefined;
-
-  try {
-    const configRef = doc(db, 'platformSettings', 'adminConfig');
-    const snap = await getDoc(configRef);
-    if (snap.exists()) {
-      const data = snap.data() as Record<string, unknown>;
-      const remotePassword =
-        typeof data?.password === 'string' && data.password.length > 0
-          ? data.password
-          : '';
-      const remoteUpdatedAt = timestampToMillis(data?.updatedAt) ?? 0;
-
-      if (
-        localPassword &&
-        overlay.adminPasswordSynced === false &&
-        (overlay.adminPasswordUpdatedAt ?? 0) >= remoteUpdatedAt
-      ) {
-        return localPassword;
-      }
-
-      if (remotePassword) {
-        return remotePassword;
-      }
-    }
-  } catch {
-    // Fall back gracefully if Firestore is unreachable or doc does not exist
-  }
-
-  return localPassword || DEFAULT_ADMIN_PASSWORD;
+  return ADMIN_LOGIN_PASSWORD;
 }
 
 export async function adminUpdateAdminPassword(
@@ -3784,42 +3751,9 @@ export async function adminUpdateAdminPassword(
     throw new Error('Admin password must be between 4 and 128 characters.');
   }
 
-  const nowMs = Date.now();
-  updateAdminOverlay((current) => ({
-    ...current,
-    adminPassword: cleanPassword,
-    adminPasswordUpdatedAt: nowMs,
-    adminPasswordSynced: false,
-  }));
-
-  try {
-    const configRef = doc(db, 'platformSettings', 'adminConfig');
-    await setDoc(
-      configRef,
-      {
-        id: 'adminConfig',
-        password: cleanPassword,
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
-    updateAdminOverlay((current) => ({
-      ...current,
-      adminPassword: cleanPassword,
-      adminPasswordUpdatedAt: Date.now(),
-      adminPasswordSynced: true,
-    }));
-    await writeAuditLog(
-      'admin_password_updated',
-      'settings',
-      'adminConfig',
-      'Updated dynamic admin access password in platformSettings/adminConfig.'
-    );
-    return { syncedToFirestore: true };
-  } catch {
-    // Local overlay fallback already saved cleanly when client lacks Firebase Admin claims
-    return { syncedToFirestore: false };
-  }
+  throw new Error(
+    'Admin password is managed via src/config/admin.ts and VITE_ADMIN_LOGIN_PASSWORD.'
+  );
 }
 
 export const DEFAULT_STORE_WHATSAPP_NUMBER = '2348000000000';

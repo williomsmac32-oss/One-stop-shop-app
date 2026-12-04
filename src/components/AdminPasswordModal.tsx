@@ -1,10 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Loader2, Lock, X } from 'lucide-react';
-import { ADMIN_PASSWORD } from '../config/admin';
-import { fetchAdminPassword } from '../services/marketplaceService';
+import { ADMIN_LOGIN_PASSWORD, ADMIN_PASSWORD } from '../config/admin';
 import { CampusMarketLogo } from './CampusMarketLogo';
 
-export { ADMIN_PASSWORD };
+export { ADMIN_PASSWORD, ADMIN_LOGIN_PASSWORD };
 export const ADMIN_SESSION_STORAGE_KEY = 'admin_auth';
 
 interface AdminPasswordModalProps {
@@ -17,25 +16,8 @@ export const AdminPasswordModal: React.FC<AdminPasswordModalProps> = ({
   onCancel,
 }) => {
   const [password, setPassword] = useState('');
-  const [expectedPassword, setExpectedPassword] = useState<string>(ADMIN_PASSWORD);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    fetchAdminPassword()
-      .then((resolved) => {
-        if (active && resolved) {
-          setExpectedPassword(resolved);
-        }
-      })
-      .catch(() => {
-        // Safe fallback to DEFAULT_ADMIN_PASSWORD
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     if (!onCancel) return;
@@ -48,22 +30,14 @@ export const AdminPasswordModal: React.FC<AdminPasswordModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onCancel, checking]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (checking) return;
     setError(null);
     setChecking(true);
 
     try {
-      let currentAdminPassword = expectedPassword;
-      try {
-        currentAdminPassword = await fetchAdminPassword();
-        setExpectedPassword(currentAdminPassword);
-      } catch {
-        // Fallback to cached expectedPassword or DEFAULT_ADMIN_PASSWORD
-      }
-
-      if (password === (currentAdminPassword || ADMIN_PASSWORD)) {
+      if (password === ADMIN_LOGIN_PASSWORD) {
         try {
           sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, 'true');
         } catch {
@@ -166,4 +140,3 @@ export const AdminPasswordModal: React.FC<AdminPasswordModalProps> = ({
     </div>
   );
 };
-

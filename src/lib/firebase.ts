@@ -10,9 +10,14 @@ import firebaseConfig from '../../firebase-applet-config.json';
 const app = initializeApp(firebaseConfig);
 
 const databaseId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId?.trim();
+const firestoreSettings = {
+  experimentalForceLongPolling: true,
+  ignoreUndefinedProperties: true,
+};
+
 export const db = databaseId
-  ? initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, databaseId)
-  : initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+  ? initializeFirestore(app, firestoreSettings, databaseId)
+  : initializeFirestore(app, firestoreSettings);
 export const auth = getAuth(app);
 if (typeof window !== 'undefined') {
   setPersistence(auth, browserLocalPersistence).catch(() => {
